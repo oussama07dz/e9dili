@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-cairo: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-inter: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-primary: #00242e;
+  --color-primary-container: #0b3b48;
+  --color-forest-dark: #07262E;
+  --color-brand-emerald: #004D40;
+  --color-secondary: #0c6b59;
+  --color-secondary-container: #9eefd8;
+  --color-secondary-fixed: #a1f2db;
+  --color-on-secondary-fixed: #002019;
+  --color-surface-canvas: #FFFFFF;
+  --color-surface-warm: #F9F9F8;
+  --color-surface-subtle: #F3F4F5;
+  --color-surface-tint-teal: #F0F7F6;
+  --color-amber-star: #F59E0B;
+  --color-amber-bg: #FEF3C7;
+  --color-border-subtle: #E5E7EB;
+  --color-border-strong: #D1D5DB;
+  --color-text-primary: #1A1C1E;
+  --color-text-secondary: #5E6366;
+  --color-text-tertiary: #8A9094;
+}
+
+@layer base {
+  html, body {
+    margin: 0;
+    padding: 0;
+    scroll-behavior: smooth;
+  }
+}
+
+/* Modern Web Guidance: Dialog scroll containment without shifting layout */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(7, 38, 46, 0.6);
+  backdrop-filter: blur(4px);
+}
+
+/* Typography & Internationalization */
+.font-cairo,
+[data-lang="ar"] {
+  font-family: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.font-inter,
+[data-lang="fr"],
+[data-lang="en"] {
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Arabic Text Direction & Typography */
+[data-lang="ar"] p,
+[data-lang="ar"] h1,
+[data-lang="ar"] h2,
+[data-lang="ar"] h3,
+[data-lang="ar"] h4,
+[data-lang="ar"] h5,
+[data-lang="ar"] h6,
+[data-lang="ar"] label,
+[data-lang="ar"] .arabic-text {
+  direction: rtl;
+  text-align: right;
+}
+
+/* Arabic Form Controls */
+[data-lang="ar"] input:not([type="checkbox"]):not([type="radio"]):not([type="tel"]):not([type="number"]),
+[data-lang="ar"] textarea,
+[data-lang="ar"] select {
+  direction: rtl;
+  text-align: right;
+}
+
+/* LTR Overrides for Technical Fields, Phone Numbers, and Currencies */
+[data-lang="ar"] input[type="tel"],
+[data-lang="ar"] input[type="number"],
+[data-lang="ar"] .ltr-override,
+.ltr-override {
+  direction: ltr !important;
+  text-align: left !important;
+}

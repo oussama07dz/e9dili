@@ -1,0 +1,73 @@
+import {
+  Controller,
+  Post,
+  Body,
+  Get,
+  Param,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiParam,
+} from '@nestjs/swagger';
+import { RequestsService } from './requests.service';
+import { CreateRequestDto } from './dto/create-request.dto';
+import { JwtAuthGuard, OptionalJwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { UserRole } from '@prisma/client';
+
+@ApiTags('Service Requests (Intake Wizard)')
+@Controller('requests')
+export class RequestsController {
+  constructor(private readonly requestsService: RequestsService) {}
+
+  @Post()
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Submit a new customer service request (with questionnaire responses & audio memo)',
+    description:
+      'Can be submitted by an authenticated customer OR with customerInfo for frictionless guest intake',
+  })
+  @ApiResponse({ status: 201, description: 'Request created and ready for spatial dispatch' })
+  @ApiResponse({ status: 400, description: 'Invalid input or commune validation failed' })
+  async createRequest(
+    @Body() dto: CreateRequestDto,
+    @CurrentUser() currentUser: any,
+  ) {
+    return this.requestsService.createRequest(dto, currentUser);
+  }
+
+  @Get('my/history')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get current customer request history' })
+  @ApiResponse({ status: 200, description: 'List of customer requests with quote counts' })
+  async getMyRequests(@CurrentUser('id') customerId: string) {
+    return this.requestsService.getCustomerRequests(customerId);
+  }
+
+  @Get(':id')
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get request details and received quotes',
+    description:
+      'Enforces anti-disintermediation privacy: masks customer phone/address if quote not accepted',
+  })
+  @ApiParam({ name: 'id', description: 'Request UUID' })
+  @ApiResponse({ status: 200, description: 'Request details' })
+  @ApiResponse({ status: 404, description: 'Request not found' })
+  async getRequestById(
+    @Param('id') id: string,
+    @CurrentUser('id') viewerId?: string,
+  ) {
+    return this.requestsService.getRequestById(id, viewerId);
+  }
+}

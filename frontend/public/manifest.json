@@ -1,0 +1,22 @@
+{
+  "name": "اقضيلي - Eqdili | خدمات منزلية بسكرة",
+  "short_name": "اقضيلي",
+  "description": "منصة الحرفيين والخدمات المنزلية الأولى في الجزائر",
+  "start_url": "/ar",
+  "display": "standalone",
+  "background_color": "#FAF9FC",
+  "theme_color": "#0B3B48",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

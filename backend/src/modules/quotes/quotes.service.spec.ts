@@ -1,0 +1,121 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { QuotesService } from './quotes.service';
+import { PrismaService } from '../../database/prisma.service';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { KycStatus, RequestStatus } from '@prisma/client';
+
+describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', () => {
+  let service: QuotesService;
+  let prisma: any;
+
+  beforeEach(async () => {
+    prisma = {
+      proProfile: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+      serviceRequest: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+      quote: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+      },
+      walletTransaction: {
+        create: jest.fn(),
+      },
+      $transaction: jest.fn(),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        QuotesService,
+        { provide: PrismaService, useValue: prisma },
+      ],
+    }).compile();
+
+    service = module.get<QuotesService>(QuotesService);
+  });
+
+  it('should enforce fair play quote cap (max 4 quotes per request)', async () => {
+    prisma.proProfile.findUnique.mockResolvedValue({
+      id: 'pro-uuid-1',
+      kycStatus: KycStatus.APPROVED,
+      walletBalanceCredits: 100,
+    });
+
+    prisma.serviceRequest.findUnique.mockResolvedValue({
+      id: 'req-uuid-1',
+      status: RequestStatus.OPEN,
+      expiresAt: new Date(Date.now() + 1000000),
+      quotesReceivedCount: 4,
+      maxQuotesAllowed: 4,
+      service: { baseLeadCredits: 10 },
+    });
+
+    await expect(
+      service.submitQuote('user-pro-1', {
+        requestId: 'req-uuid-1',
+        estimatedPriceMinDzd: 2500,
+        message: 'Devis intervention',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('should prevent duplicate quote bids by the same artisan on the same request', async () => {
+    prisma.proProfile.findUnique.mockResolvedValue({
+      id: 'pro-uuid-1',
+      kycStatus: KycStatus.APPROVED,
+      walletBalanceCredits: 100,
+    });
+
+    prisma.serviceRequest.findUnique.mockResolvedValue({
+      id: 'req-uuid-1',
+      status: RequestStatus.OPEN,
+      expiresAt: new Date(Date.now() + 1000000),
+      quotesReceivedCount: 1,
+      maxQuotesAllowed: 4,
+      service: { baseLeadCredits: 10 },
+    });
+
+    prisma.quote.findUnique.mockResolvedValue({
+      id: 'existing-quote-id',
+    });
+
+    await expect(
+      service.submitQuote('user-pro-1', {
+        requestId: 'req-uuid-1',
+        estimatedPriceMinDzd: 2500,
+        message: 'Second devis',
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('should prevent double-spend and reject quote if wallet credits are insufficient', async () => {
+    prisma.proProfile.findUnique.mockResolvedValue({
+      id: 'pro-uuid-1',
+      kycStatus: KycStatus.APPROVED,
+      walletBalanceCredits: 5, // Only 5 credits available
+    });
+
+    prisma.serviceRequest.findUnique.mockResolvedValue({
+      id: 'req-uuid-1',
+      status: RequestStatus.OPEN,
+      expiresAt: new Date(Date.now() + 1000000),
+      quotesReceivedCount: 1,
+      maxQuotesAllowed: 4,
+      service: { baseLeadCredits: 10 }, // 10 credits required
+    });
+
+    prisma.quote.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.submitQuote('user-pro-1', {
+        requestId: 'req-uuid-1',
+        estimatedPriceMinDzd: 2500,
+        message: 'Devis intervention',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+});

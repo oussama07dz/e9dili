@@ -1,0 +1,529 @@
+export function getApiBase(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    return `http://${window.location.hostname}:3000/api/v1`;
+  }
+  return 'http://localhost:3000/api/v1';
+}
+
+export function getFileUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  const base = getApiBase().replace(/\/api\/v1\/?$/, '');
+  return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
+}
+
+export async function uploadFile(file: File, type: 'image' | 'audio' | 'document' = 'image'): Promise<{ url: string; fullUrl: string; filename: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const res = await fetch(`${getApiBase()}/uploads/${type}`, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'File upload failed');
+  }
+
+  return await res.json();
+}
+
+export async function fetchWilayas(activeOnly = true) {
+  try {
+    const res = await fetch(`${getApiBase()}/geo/wilayas?activeOnly=${activeOnly}`);
+    if (!res.ok) throw new Error('Failed to fetch wilayas');
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching wilayas:', err);
+    return [];
+  }
+}
+
+export async function fetchCommunes(wilayaCode = 7) {
+  try {
+    const res = await fetch(`${getApiBase()}/geo/wilayas/${wilayaCode}/communes`);
+    if (!res.ok) throw new Error('Failed to fetch communes');
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching communes:', err);
+    return [];
+  }
+}
+
+export async function fetchCategories() {
+  try {
+    const res = await fetch(`${getApiBase()}/categories`);
+    if (!res.ok) throw new Error('Failed to fetch categories');
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching categories:', err);
+    return [];
+  }
+}
+
+export async function fetchServices() {
+  try {
+    const res = await fetch(`${getApiBase()}/services`);
+    if (!res.ok) throw new Error('Failed to fetch services');
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching services:', err);
+    return [];
+  }
+}
+
+export async function fetchServiceIntake(slug: string) {
+  try {
+    const res = await fetch(`${getApiBase()}/services/${slug}/intake`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching service intake:', err);
+    return null;
+  }
+}
+
+export async function createServiceRequest(data: any, token?: string) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch(`${getApiBase()}/requests`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to create request');
+  }
+  return await res.json();
+}
+
+export async function fetchRequestDetails(id: string, token?: string) {
+  const headers: Record<string, string> = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch(`${getApiBase()}/requests/${id}`, { headers });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to fetch request');
+  }
+  return await res.json();
+}
+
+export async function fetchRequestQuotes(requestId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/quotes/request/${requestId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to fetch quotes');
+  }
+  return await res.json();
+}
+
+export async function fetchProLeads(token?: string) {
+  try {
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${getApiBase()}/pro/leads`, { headers });
+    if (!res.ok) {
+      return [];
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching pro leads:', err);
+    return [];
+  }
+}
+
+export async function submitQuote(quoteData: any, token: string) {
+  const res = await fetch(`${getApiBase()}/quotes`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(quoteData),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to submit quote');
+  }
+  return await res.json();
+}
+
+export async function acceptQuote(quoteId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/quotes/${quoteId}/accept`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to accept quote');
+  }
+  return await res.json();
+}
+
+export async function fetchBillingPacks() {
+  try {
+    const res = await fetch(`${getApiBase()}/billing/packs`);
+    if (!res.ok) throw new Error('Failed to fetch billing packs');
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching billing packs:', err);
+    return [];
+  }
+}
+
+export async function fetchWallet(token: string) {
+  try {
+    const res = await fetch(`${getApiBase()}/billing/wallet`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      return { walletBalanceCredits: 100, transactions: [] };
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching wallet:', err);
+    return { walletBalanceCredits: 100, transactions: [] };
+  }
+}
+
+export async function createChargilyCheckout(packId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/billing/recharge-pack`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ packId }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Chargily checkout creation failed');
+  }
+  return await res.json();
+}
+
+export async function submitBaridiMobSlip(data: { amountDzd: number; proofImageUrl: string; notes?: string }, token: string) {
+  const res = await fetch(`${getApiBase()}/billing/baridimob-slip`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to submit slip');
+  }
+  return await res.json();
+}
+
+export async function submitKyc(data: { ninNumber: string; idCardFrontUrl: string; idCardBackUrl: string; artisanCardUrl?: string }, token: string) {
+  const res = await fetch(`${getApiBase()}/pro/kyc`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to submit KYC documents');
+  }
+  return await res.json();
+}
+
+export async function fetchKycStatus(token: string) {
+  try {
+    const res = await fetch(`${getApiBase()}/pro/kyc/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      return { id: null, kycStatus: 'UNSUBMITTED', isComplete: false };
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching KYC status:', err);
+    return { id: null, kycStatus: 'UNSUBMITTED', isComplete: false };
+  }
+}
+
+export async function fetchProProfile(token: string) {
+  try {
+    const res = await fetch(`${getApiBase()}/pro/profile`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      return null;
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching pro profile:', err);
+    return null;
+  }
+}
+
+export async function updateProProfile(data: any, token: string) {
+  const res = await fetch(`${getApiBase()}/pro/profile`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to update profile');
+  }
+  return await res.json();
+}
+
+export async function submitReview(data: { requestId: string; rating: number; comment?: string }, token: string) {
+  const res = await fetch(`${getApiBase()}/reviews`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to submit review');
+  }
+  return await res.json();
+}
+
+export async function fetchProReviews(proId: string) {
+  const res = await fetch(`${getApiBase()}/reviews/pro/${proId}`);
+  if (!res.ok) return [];
+  return await res.json();
+}
+
+// --- ADMIN API ---
+export async function fetchAdminStats(token: string) {
+  const res = await fetch(`${getApiBase()}/admin/stats`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('Unauthorized or failed to fetch stats');
+  return await res.json();
+}
+
+export async function fetchAdminPendingKyc(token: string) {
+  const res = await fetch(`${getApiBase()}/admin/kyc/pending`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('Failed to fetch pending KYC submissions');
+  return await res.json();
+}
+
+export async function reviewKyc(proId: string, data: { status: 'APPROVED' | 'REJECTED'; rejectionReason?: string }, token: string) {
+  const res = await fetch(`${getApiBase()}/admin/kyc/${proId}/review`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error('Failed to review KYC');
+  return await res.json();
+}
+
+export async function fetchAdminSlips(token: string) {
+  const res = await fetch(`${getApiBase()}/admin/billing/slips`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('Failed to fetch slips');
+  return await res.json();
+}
+
+export async function reviewSlip(txId: string, data: { action: 'APPROVE' | 'REJECT'; notes?: string }, token: string) {
+  const res = await fetch(`${getApiBase()}/admin/billing/slips/${txId}/review`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error('Failed to review slip');
+  return await res.json();
+}
+
+export async function fetchAdminWilayas(token: string) {
+  const res = await fetch(`${getApiBase()}/admin/geo/wilayas`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('Failed to fetch wilayas');
+  return await res.json();
+}
+
+export async function toggleWilaya(code: number, token: string) {
+  const res = await fetch(`${getApiBase()}/admin/geo/wilayas/${code}/toggle`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('Failed to toggle wilaya');
+  return await res.json();
+}
+
+// --- AUTH SESSION & COOKIE MANAGEMENT ---
+export function setAuthSession(token: string, user: any) {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('eqdili_token', token);
+    localStorage.setItem('eqdili_user', JSON.stringify(user));
+    // Set cookies for Next.js middleware (7 days)
+    const maxAge = 60 * 60 * 24 * 7;
+    document.cookie = `eqdili_token=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Lax`;
+    document.cookie = `eqdili_role=${encodeURIComponent(user?.role || 'CUSTOMER')}; path=/; max-age=${maxAge}; SameSite=Lax`;
+    window.dispatchEvent(new Event('auth-change'));
+  }
+}
+
+export function clearAuthSession() {
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem('eqdili_token');
+    localStorage.removeItem('eqdili_user');
+    document.cookie = 'eqdili_token=; path=/; max-age=0; SameSite=Lax';
+    document.cookie = 'eqdili_role=; path=/; max-age=0; SameSite=Lax';
+    window.dispatchEvent(new Event('auth-change'));
+  }
+}
+
+// --- AUTH API ---
+export async function loginUser(credentials: { emailOrPhone?: string; identifier?: string; password?: string }) {
+  const payload = {
+    identifier: credentials.identifier || credentials.emailOrPhone,
+    password: credentials.password,
+  };
+  const res = await fetch(`${getApiBase()}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Login failed');
+  }
+  return await res.json();
+}
+
+export async function registerUser(data: any) {
+  const res = await fetch(`${getApiBase()}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Registration failed');
+  }
+  return await res.json();
+}
+
+export async function loginWithGoogle(idToken: string, role?: string) {
+  const res = await fetch(`${getApiBase()}/auth/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken, role }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Google sign-in failed');
+  }
+  return await res.json();
+}
+
+export async function requestPasswordReset(email: string) {
+  const res = await fetch(`${getApiBase()}/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Password reset request failed');
+  }
+  return await res.json();
+}
+
+export async function resetPassword(token: string, newPassword: string) {
+  const res = await fetch(`${getApiBase()}/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, newPassword }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Password reset failed');
+  }
+  return await res.json();
+}
+
+export async function fetchCurrentUser(token: string) {
+  const res = await fetch(`${getApiBase()}/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new Error('Failed to fetch user profile');
+  }
+  return await res.json();
+}
+
+export async function updateUserProfile(data: { fullName?: string; phoneNumber?: string; languagePref?: string; avatarUrl?: string }, token: string) {
+  const res = await fetch(`${getApiBase()}/auth/profile`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to update profile');
+  }
+  return await res.json();
+}
+
+export async function changePassword(data: { currentPassword: string; newPassword: string }, token: string) {
+  const res = await fetch(`${getApiBase()}/auth/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to change password');
+  }
+  return await res.json();
+}
+
+export async function fetchCustomerRequests(token: string) {
+  const res = await fetch(`${getApiBase()}/requests/my/history`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to fetch requests');
+  }
+  return await res.json();
+}
+

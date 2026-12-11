@@ -1,0 +1,31 @@
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies and generated output
+**/node_modules/
+**/dist/
+**/.next/
+**/coverage/
+**/*.tsbuildinfo
+
+# Local uploads and runtime data
+backend/uploads/
+supabase/.branches/
+supabase/.temp/
+
+# Certificates and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
