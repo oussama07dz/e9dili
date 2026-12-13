@@ -127,7 +127,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { roomId: string; isTyping: boolean },
   ) {
     const user = client.data.user;
-    if (!user || !data.roomId) return;
+    if (!user || !data.roomId || !client.rooms.has(data.roomId)) return;
 
     // Broadcast only to other room members (not back to the sender)
     client.to(data.roomId).emit('user_typing', {

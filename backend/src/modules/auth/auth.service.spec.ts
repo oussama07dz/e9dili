@@ -3,7 +3,7 @@ import { AuthService } from './auth.service';
 import { PrismaService } from '../../database/prisma.service';
 import { JwtService } from '@nestjs/jwt';
 import { NotificationsService } from '../notifications/notifications.service';
-import { ConflictException, BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConflictException, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 
 describe('AuthService Profile & Security Unit Tests', () => {
@@ -135,6 +135,24 @@ describe('AuthService Profile & Security Unit Tests', () => {
         }),
       );
       expect(res.user.role).toBe('PRO');
+    });
+
+    it('should forbid self-registration or OAuth escalation to ADMIN role', async () => {
+      await expect(
+        service.register({
+          fullName: 'Malicious Admin',
+          email: 'evil@example.com',
+          password: 'Password123!',
+          role: 'ADMIN' as any,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      await expect(
+        service.googleAuth({
+          idToken: 'mock_google_id_token',
+          role: 'ADMIN' as any,
+        }),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 

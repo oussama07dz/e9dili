@@ -2,12 +2,13 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { MatchingService } from '../matching/matching.service';
 import { CreateRequestDto } from './dto/create-request.dto';
-import { UrgencyLevel, RequestStatus, QuoteStatus } from '@prisma/client';
+import { UrgencyLevel, RequestStatus, QuoteStatus, UserRole } from '@prisma/client';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -47,10 +48,15 @@ export class RequestsService {
     const latitude = dto.latitude ?? commune.latitude;
     const longitude = dto.longitude ?? commune.longitude;
 
-    // 3. Resolve Customer (Authenticated or Instant Frictionless Intake)
+    // 3. Resolve Customer (Authenticated Customer/Admin or Instant Frictionless Intake)
     let customerId: string;
 
     if (currentUser?.id) {
+      if (currentUser.role === UserRole.PRO) {
+        throw new ForbiddenException(
+          'Artisans cannot submit customer service requests from a Pro account',
+        );
+      }
       customerId = currentUser.id;
     } else if (dto.customerInfo) {
       const customer = await this.authService.findOrCreateCustomer(
@@ -138,7 +144,7 @@ export class RequestsService {
     };
   }
 
-  async getRequestById(id: string, viewerId?: string) {
+  async getRequestById(id: string, currentUser?: { id: string; role: UserRole }) {
     if (!UUID_REGEX.test(id)) {
       throw new BadRequestException(`Invalid request ID format: expected UUID`);
     }
@@ -157,6 +163,12 @@ export class RequestsService {
         service: true,
         wilaya: true,
         commune: true,
+        chatRooms: {
+          select: {
+            id: true,
+            proId: true,
+          },
+        },
         quotes: {
           select: {
             id: true,
@@ -169,6 +181,7 @@ export class RequestsService {
             pro: {
               select: {
                 id: true,
+                userId: true,
                 businessName: true,
                 ratingAvg: true,
                 reviewsCount: true,
@@ -176,6 +189,7 @@ export class RequestsService {
                   select: {
                     fullName: true,
                     avatarUrl: true,
+                    phoneNumber: true,
                   },
                 },
               },
@@ -189,29 +203,59 @@ export class RequestsService {
       throw new NotFoundException(`Service request with ID ${id} not found`);
     }
 
-    // ANTI-DISINTERMEDIATION PRIVACY RULE:
-    // Mask phone number unless the viewer is the customer or an artisan whose quote was accepted
-    const isOwner = viewerId && request.customerId === viewerId;
-    const hasAcceptedQuote =
-      viewerId &&
-      request.quotes.some(
-        (q) => q.pro.id === viewerId && q.status === QuoteStatus.ACCEPTED,
-      );
+    const viewerId = currentUser?.id;
+    const isAdmin = currentUser?.role === UserRole.ADMIN;
+    const isOwner = Boolean(viewerId && request.customerId === viewerId);
+    const proQuote =
+      currentUser?.role === UserRole.PRO && viewerId
+        ? request.quotes.find((q) => q.pro?.userId === viewerId)
+        : null;
 
-    if (!isOwner && !hasAcceptedQuote) {
+    if (!isAdmin && !isOwner && !proQuote) {
+      throw new ForbiddenException('You are not authorized to view this service request');
+    }
+
+    // ANTI-DISINTERMEDIATION PRIVACY RULE:
+    // Mask pro phone numbers on quotes unless that quote was accepted.
+    const sanitizeQuote = (q: any) => ({
+      ...q,
+      pro: {
+        ...q.pro,
+        user: {
+          ...q.pro.user,
+          phoneNumber:
+            q.status === QuoteStatus.ACCEPTED ? q.pro.user?.phoneNumber || null : null,
+        },
+      },
+    });
+
+    if (isOwner || isAdmin) {
       return {
         ...request,
-        customer: {
-          id: request.customer.id,
-          fullName: request.customer.fullName.split(' ')[0] + ' ***',
-          phoneNumber: null, // Strictly hidden until quote acceptance
-          avatarUrl: request.customer.avatarUrl,
-        },
-        addressNotes: null, // Strictly hidden before acceptance
+        quotes: request.quotes.map(sanitizeQuote),
       };
     }
 
-    return request;
+    // Quoting Pro view: only return their own quote and reveal customer details only if accepted
+    const isAccepted = proQuote!.status === QuoteStatus.ACCEPTED;
+    const filteredChatRooms = isAccepted
+      ? request.chatRooms.filter((r) => r.proId === proQuote!.proId)
+      : [];
+
+    return {
+      ...request,
+      customer: isAccepted
+        ? request.customer
+        : {
+            id: request.customer.id,
+            fullName: request.customer.fullName.split(' ')[0] + ' ***',
+            phoneNumber: null,
+            avatarUrl: request.customer.avatarUrl,
+          },
+      addressNotes: isAccepted ? request.addressNotes : null,
+      quotes: [sanitizeQuote(proQuote)],
+      chatRooms: filteredChatRooms,
+    };
   }
 
   async getCustomerRequests(customerId: string) {

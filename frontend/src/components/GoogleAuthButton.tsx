@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { loginWithGoogle, setAuthSession } from '@/lib/api';
+import { loginWithGoogle, setAuthSession, resolveSafeRoleRedirect } from '@/lib/api';
 import { Language } from '@/lib/translations';
 
 interface GoogleAuthButtonProps {
@@ -69,15 +69,8 @@ export default function GoogleAuthButton({
           }
 
           if (!preventRedirect) {
-            if (redirectUrl && redirectUrl !== `/${lang}`) {
-              router.push(redirectUrl);
-            } else if (res.user?.role === 'PRO') {
-              router.push(`/${lang}/pro`);
-            } else if (res.user?.role === 'ADMIN') {
-              router.push(`/${lang}/admin`);
-            } else if (redirectUrl) {
-              router.push(redirectUrl);
-            }
+            const target = resolveSafeRoleRedirect(lang, res.user?.role, redirectUrl);
+            router.push(target);
           }
         } else {
           throw new Error(

@@ -1,27 +1,95 @@
 @import "tailwindcss";
 
 @theme {
-  --font-cairo: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-arabic: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-cairo: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-inter: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Core Brand & Stitch Design System Tokens */
   --color-primary: #00242e;
+  --color-on-primary: #ffffff;
   --color-primary-container: #0b3b48;
+  --color-on-primary-container: #7ca5b4;
+  --color-primary-fixed: #bee9fa;
+  --color-primary-fixed-dim: #a3cddd;
+  --color-on-primary-fixed: #001f28;
+  --color-on-primary-fixed-variant: #214c5a;
+  --color-inverse-primary: #a3cddd;
+
+  --color-tealPalm: #0b3b48;
+  --color-tealPalmHover: #082c36;
   --color-forest-dark: #07262E;
   --color-brand-emerald: #004D40;
+
   --color-secondary: #0c6b59;
+  --color-on-secondary: #ffffff;
   --color-secondary-container: #9eefd8;
+  --color-on-secondary-container: #156f5d;
   --color-secondary-fixed: #a1f2db;
+  --color-secondary-fixed-dim: #85d6bf;
   --color-on-secondary-fixed: #002019;
+  --color-on-secondary-fixed-variant: #005142;
+
+  --color-tertiary: #311c00;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #4e2f00;
+  --color-on-tertiary-container: #dd8d00;
+  --color-tertiary-fixed: #ffddb8;
+  --color-tertiary-fixed-dim: #ffb95f;
+  --color-on-tertiary-fixed: #2a1700;
+  --color-on-tertiary-fixed-variant: #653e00;
+
+  --color-error: #ba1a1a;
+  --color-on-error: #ffffff;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+
+  /* Surfaces & Neutrals */
+  --color-background: #faf9fc;
+  --color-on-background: #1a1c1e;
+  --color-surface: #faf9fc;
+  --color-surface-bright: #faf9fc;
+  --color-surface-dim: #dad9dd;
   --color-surface-canvas: #FFFFFF;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f4f3f7;
+  --color-surface-container: #eeedf1;
+  --color-surface-container-high: #e9e7eb;
+  --color-surface-container-highest: #e3e2e6;
+  --color-surface-variant: #e3e2e6;
+  --color-on-surface: #1a1c1e;
+  --color-on-surface-variant: #41484b;
+  --color-surface-tint: #3b6472;
+  --color-inverse-surface: #2f3033;
+  --color-inverse-on-surface: #f1f0f4;
+
+  --color-surfaceLight: #faf9fc;
+  --color-sandLight: #f5f4f0;
+  --color-sandBorder: #eae8e3;
   --color-surface-warm: #F9F9F8;
   --color-surface-subtle: #F3F4F5;
   --color-surface-tint-teal: #F0F7F6;
+
+  /* Trust & Accents */
   --color-amber-star: #F59E0B;
+  --color-amberTrust: #d97706;
   --color-amber-bg: #FEF3C7;
+  --color-amberSoft: #fef3c7;
+  --color-guarantee-blue: #0284C7;
+
+  /* Borders & Outlines */
   --color-border-subtle: #E5E7EB;
   --color-border-strong: #D1D5DB;
+  --color-outline: #71787b;
+  --color-outline-variant: #c1c8cb;
+
+  /* Ink / Text */
   --color-text-primary: #1A1C1E;
   --color-text-secondary: #5E6366;
   --color-text-tertiary: #8A9094;
+  --color-inkPrimary: #1a1c1e;
+  --color-inkSecondary: #4b5563;
+  --color-inkMuted: #6b7280;
 }
 
 @layer base {
@@ -29,59 +97,111 @@
     margin: 0;
     padding: 0;
     scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #0b3b48;
+    outline-offset: 2px;
   }
 }
 
-/* Modern Web Guidance: Dialog scroll containment without shifting layout */
+/* Elevation Tokens */
+.elevation-1 {
+  box-shadow: 0 2px 8px -2px rgba(11, 59, 72, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.elevation-2 {
+  box-shadow: 0 12px 32px -4px rgba(11, 59, 72, 0.12), 0 4px 12px -2px rgba(0, 0, 0, 0.06);
+}
+.elevation-3 {
+  box-shadow: 0 20px 48px -8px rgba(11, 59, 72, 0.18), 0 8px 16px -4px rgba(0, 0, 0, 0.08);
+}
+
+/* Material Symbols helper */
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+/* Hide scrollbars cleanly */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Pulse ring animation for voice recording */
+@keyframes pulse-ring {
+  0% { transform: scale(0.95); opacity: 0.7; }
+  50% { transform: scale(1.08); opacity: 0.3; }
+  100% { transform: scale(0.95); opacity: 0.7; }
+}
+.recording-pulse {
+  animation: pulse-ring 1.5s infinite ease-in-out;
+}
+
+/* Dialog scroll containment */
 dialog:modal {
   overscroll-behavior: contain;
 }
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(7, 38, 46, 0.6);
+  background-color: rgba(7, 38, 46, 0.55);
   backdrop-filter: blur(4px);
 }
 
 /* Typography & Internationalization */
 .font-cairo,
+.font-arabic,
 [data-lang="ar"] {
-  font-family: 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-arabic);
 }
 
 .font-inter,
 [data-lang="fr"],
 [data-lang="en"] {
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-inter);
 }
 
-/* Arabic Text Direction & Typography */
-[data-lang="ar"] p,
-[data-lang="ar"] h1,
-[data-lang="ar"] h2,
-[data-lang="ar"] h3,
-[data-lang="ar"] h4,
-[data-lang="ar"] h5,
-[data-lang="ar"] h6,
-[data-lang="ar"] label,
-[data-lang="ar"] .arabic-text {
+/* Arabic Text Direction */
+[data-lang="ar"] {
   direction: rtl;
-  text-align: right;
 }
 
-/* Arabic Form Controls */
-[data-lang="ar"] input:not([type="checkbox"]):not([type="radio"]):not([type="tel"]):not([type="number"]),
-[data-lang="ar"] textarea,
-[data-lang="ar"] select {
-  direction: rtl;
-  text-align: right;
-}
-
-/* LTR Overrides for Technical Fields, Phone Numbers, and Currencies */
+/* LTR Overrides for Technical Fields, Phone Numbers, Emails, and Currencies */
 [data-lang="ar"] input[type="tel"],
 [data-lang="ar"] input[type="number"],
+[data-lang="ar"] input[type="email"],
 [data-lang="ar"] .ltr-override,
 .ltr-override {
   direction: ltr !important;
   text-align: left !important;
+}
+
+/* Custom range slider thumb matching Stitch */
+input[type="range"].eqdili-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #0b3b48;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(11, 59, 72, 0.25);
+  cursor: pointer;
+}
+input[type="range"].eqdili-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #0b3b48;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(11, 59, 72, 0.25);
+  cursor: pointer;
 }

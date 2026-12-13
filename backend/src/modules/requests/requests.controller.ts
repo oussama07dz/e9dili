@@ -54,20 +54,22 @@ export class RequestsController {
   }
 
   @Get(':id')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.CUSTOMER, UserRole.PRO, UserRole.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Get request details and received quotes',
     description:
-      'Enforces anti-disintermediation privacy: masks customer phone/address if quote not accepted',
+      'Requires authentication and ownership/participation. Enforces anti-disintermediation privacy.',
   })
   @ApiParam({ name: 'id', description: 'Request UUID' })
   @ApiResponse({ status: 200, description: 'Request details' })
+  @ApiResponse({ status: 403, description: 'Forbidden: Not authorized to view this request' })
   @ApiResponse({ status: 404, description: 'Request not found' })
   async getRequestById(
     @Param('id') id: string,
-    @CurrentUser('id') viewerId?: string,
+    @CurrentUser() currentUser: any,
   ) {
-    return this.requestsService.getRequestById(id, viewerId);
+    return this.requestsService.getRequestById(id, currentUser);
   }
 }

@@ -3,25 +3,9 @@
 import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { translations, Language, resolveLanguage, isRtlLang } from '@/lib/translations';
-import { loginUser, requestPasswordReset, setAuthSession } from '@/lib/api';
+import { translations, Language, resolveLanguage } from '@/lib/translations';
+import { loginUser, requestPasswordReset, setAuthSession, resolveSafeRoleRedirect } from '@/lib/api';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
-import {
-  Lock,
-  Mail,
-  Phone,
-  Eye,
-  EyeOff,
-  ShieldCheck,
-  CheckCircle,
-  AlertCircle,
-  ArrowRight,
-  ArrowLeft,
-  Building2,
-  User,
-  Wrench,
-  HelpCircle,
-} from 'lucide-react';
 
 function LoginContent() {
   const params = useParams();
@@ -29,11 +13,10 @@ function LoginContent() {
   const router = useRouter();
   const rawLang = params?.lang as string;
   const lang: Language = resolveLanguage(rawLang);
-  const t = translations[lang] || translations.fr;
-  const isRtl = isRtlLang(lang);
+  const t = translations[lang] || translations.ar;
   const initialRole = searchParams.get('role') === 'pro' ? 'PRO' : 'CUSTOMER';
-  const [role, setRole] = useState<'CUSTOMER' | 'PRO'>(initialRole);
-  const redirectUrl = searchParams.get('redirect') || (role === 'PRO' ? `/${lang}/pro` : `/${lang}`);
+  const notice = searchParams.get('notice');
+  const [role] = useState<'CUSTOMER' | 'PRO'>(initialRole);
 
   // Form states
   const [identifier, setIdentifier] = useState('');
@@ -57,10 +40,10 @@ function LoginContent() {
     if (!identifier.trim() || !password) {
       setError(
         lang === 'ar'
-          ? 'يرجى إدخال البريد الإلكتروني أو رقم الهاتف وكلمة المرور'
+          ? 'يرجى إدخال البريد الإلكتروني أو رقم الهاتف وكلمة المرور.'
           : lang === 'fr'
-          ? 'Veuillez renseigner votre identifiant et votre mot de passe'
-          : 'Please enter your email or phone number and password',
+          ? 'Veuillez renseigner votre identifiant et votre mot de passe.'
+          : 'Please enter your email or phone number and password.'
       );
       return;
     }
@@ -71,22 +54,21 @@ function LoginContent() {
       const token = res.accessToken || res.token;
       if (token) {
         setAuthSession(token, res.user);
-        
         const explicitRedirect = searchParams.get('redirect');
-        if (explicitRedirect) {
-          router.push(explicitRedirect);
-        } else if (res.user?.role === 'PRO') {
-          router.push(`/${lang}/pro`);
-        } else if (res.user?.role === 'ADMIN') {
-          router.push(`/${lang}/admin`);
-        } else {
-          router.push(`/${lang}`);
-        }
+        const target = resolveSafeRoleRedirect(lang, res.user?.role, explicitRedirect);
+        router.push(target);
       } else {
-        throw new Error(lang === 'ar' ? 'فشل تسجيل الدخول' : lang === 'fr' ? 'Échec de connexion' : 'Login failed');
+        throw new Error(lang === 'ar' ? 'فشل تسجيل الدخول' : 'Login failed');
       }
     } catch (err: any) {
-      setError(err.message || (lang === 'ar' ? 'بيانات الدخول غير صحيحة' : lang === 'fr' ? 'Identifiants invalides' : 'Invalid credentials'));
+      setError(
+        err.message ||
+          (lang === 'ar'
+            ? 'بيانات الدخول غير صحيحة'
+            : lang === 'fr'
+            ? 'Identifiants invalides'
+            : 'Invalid credentials')
+      );
     } finally {
       setLoading(false);
     }
@@ -96,7 +78,13 @@ function LoginContent() {
     e.preventDefault();
     setForgotError(null);
     if (!forgotEmail || !forgotEmail.includes('@')) {
-      setForgotError(lang === 'ar' ? 'يرجى إدخال بريد إلكتروني صحيح' : lang === 'fr' ? 'Veuillez saisir un e-mail valide' : 'Please enter a valid email address');
+      setForgotError(
+        lang === 'ar'
+          ? 'يرجى إدخال بريد إلكتروني صحيح'
+          : lang === 'fr'
+          ? 'Veuillez saisir un e-mail valide'
+          : 'Please enter a valid email address'
+      );
       return;
     }
     setForgotLoading(true);
@@ -104,328 +92,345 @@ function LoginContent() {
       await requestPasswordReset(forgotEmail.trim());
       setForgotSuccess(true);
     } catch (err: any) {
-      setForgotError(err.message || (lang === 'ar' ? 'خطأ في إرسال الرابط' : lang === 'fr' ? 'Erreur lors de l’envoi' : 'Error sending reset link'));
+      setForgotError(
+        err.message || (lang === 'ar' ? 'خطأ في إرسال الرابط' : 'Error sending reset link')
+      );
     } finally {
       setForgotLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex flex-col justify-center items-center px-4 py-10 bg-background">
-      <div className="w-full max-w-[500px] mx-auto">
-        {/* Header Branding */}
-        <div className="text-center mb-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-secondary-container/40 text-brand-emerald mb-3">
-            <ShieldCheck className="w-4 h-4 text-brand-emerald" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              {lang === 'ar' ? 'بوابة الدخول الموحدة' : lang === 'fr' ? 'Portail d’authentification' : 'Unified Login Portal'}
+    <main className="flex-1 flex flex-col justify-center items-center px-4 sm:px-6 py-10 sm:py-12 bg-surface-warm relative overflow-hidden">
+      <div className="flex flex-col w-full items-center justify-center relative z-10">
+        {/* Subtle Ambient Glows */}
+        <div className="absolute -top-28 -end-28 w-80 h-80 rounded-full bg-secondary-fixed/25 blur-3xl pointer-events-none -z-10" />
+        <div className="absolute -bottom-28 -start-28 w-80 h-80 rounded-full bg-surface-tint-teal/70 blur-3xl pointer-events-none -z-10" />
+
+        {/* Main Auth Card Container (Stitch 08) */}
+        <div className="w-full max-w-[480px] bg-surface-canvas rounded-xl border border-border-subtle/80 shadow-[0_12px_32px_-4px_rgba(11,59,72,0.08),0_4px_12px_-2px_rgba(0,0,0,0.04)] px-6 sm:px-8 py-8 sm:py-10">
+          {/* Header Zone */}
+          <div className="text-center mb-7">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-surface-tint-teal text-primary-container mb-4 shadow-sm">
+              <span
+                className="material-symbols-outlined text-[26px]"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+              >
+                verified_user
+              </span>
+            </div>
+            <h1 className="text-2xl font-bold text-primary-container mb-2">
+              {lang === 'ar'
+                ? 'تسجيل الدخول إلى اقضيلي'
+                : lang === 'fr'
+                ? 'Connexion à Eqdili'
+                : 'Sign in to Eqdili'}
+            </h1>
+            <p className="text-sm text-text-secondary leading-relaxed">
+              {lang === 'ar'
+                ? 'تواصل مع حرفيين موثوقين وتابع طلباتك بكل أمان'
+                : lang === 'fr'
+                ? 'Connectez-vous avec des artisans vérifiés et suivez vos demandes'
+                : 'Connect with verified pros and track your requests safely'}
+            </p>
+          </div>
+
+          {/* Google Social Auth */}
+          <div className="flex flex-col gap-3">
+            <GoogleAuthButton
+              lang={lang}
+              role={role}
+              redirectUrl={searchParams.get('redirect') || undefined}
+              onError={(msg) => setError(msg)}
+            />
+          </div>
+
+          {/* Divider */}
+          <div className="relative flex items-center justify-center my-6">
+            <div className="w-full h-px bg-border-subtle" />
+            <span className="absolute bg-surface-canvas px-3 text-xs font-medium text-text-tertiary">
+              {lang === 'ar'
+                ? 'أو عبر البريد الإلكتروني أو الهاتف'
+                : lang === 'fr'
+                ? 'Ou par e-mail ou téléphone'
+                : 'Or via email or phone'}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-primary tracking-tight">
-            {lang === 'ar' ? 'تسجيل الدخول إلى حسابك' : lang === 'fr' ? 'Connectez-vous à votre compte' : 'Log in to your account'}
-          </h1>
-          <p className="text-sm text-text-secondary mt-1.5">
-            {lang === 'ar'
-              ? 'مرحباً بك مجدداً في اقضيلي — منصة الخدمات المنزلية في الجزائر'
-              : lang === 'fr'
-              ? 'Bienvenue sur Eqdili — La plateforme des services à domicile en Algérie'
-              : 'Welcome back to Eqdili — Home repairs marketplace in Algeria'}
-          </p>
-        </div>
 
-        {/* Auth Card */}
-        <div className="bg-surface-canvas rounded-2xl border border-border-subtle shadow-[0_12px_32px_-4px_rgba(11,59,72,0.08),0_4px_12px_-2px_rgba(0,0,0,0.04)] p-6 sm:p-8">
-          {/* Client vs Pro Switcher Tabs */}
-          <div className="grid grid-cols-2 p-1 bg-surface-container-low rounded-xl mb-6 gap-1">
-            <button
-              type="button"
-              onClick={() => setRole('CUSTOMER')}
-              className={`py-2 px-3 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                role === 'CUSTOMER'
-                  ? 'bg-surface-canvas text-primary shadow-xs'
-                  : 'text-text-secondary hover:text-primary'
-              }`}
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>{lang === 'ar' ? 'زبون (Client)' : lang === 'fr' ? 'Espace Client' : 'Customer'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setRole('PRO')}
-              className={`py-2 px-3 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                role === 'PRO'
-                  ? 'bg-surface-canvas text-secondary shadow-xs'
-                  : 'text-text-secondary hover:text-primary'
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" />
-              <span>{lang === 'ar' ? 'حرفي (Artisan Pro)' : lang === 'fr' ? 'Espace Pro' : 'Artisan Pro'}</span>
-            </button>
-          </div>
+          {notice && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-bg/70 border border-amber-star/40 text-on-tertiary-fixed text-xs font-semibold flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px]">lock</span>
+              <span>
+                {notice === 'admin_only'
+                  ? lang === 'ar'
+                    ? 'هذه الصفحة مخصصة لمسؤولي المنصة (ADMIN). يرجى تسجيل الدخول بحساب مسؤول.'
+                    : lang === 'fr'
+                    ? 'Accès réservé aux administrateurs. Veuillez vous connecter avec un compte ADMIN.'
+                    : 'Administrator credentials required to access this page.'
+                  : notice === 'session_expired'
+                  ? lang === 'ar'
+                    ? 'انتهت صلاحية الجلسة. يرجى تسجيل الدخول مجدداً.'
+                    : lang === 'fr'
+                    ? 'Session expirée. Veuillez vous reconnecter.'
+                    : 'Your session has expired. Please sign in again.'
+                  : lang === 'ar'
+                  ? 'يرجى تسجيل الدخول للمتابعة إلى هذه الصفحة.'
+                  : lang === 'fr'
+                  ? 'Veuillez vous connecter pour accéder à cette page.'
+                  : 'Please sign in to access this page.'}
+              </span>
+            </div>
+          )}
 
-          {/* Error Alert */}
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            <div className="mb-4 p-3 rounded-lg bg-error-container text-on-error-container text-xs font-semibold flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px]">error</span>
               <span>{error}</span>
             </div>
           )}
 
-          {/* 1-Click Google Sign In */}
-          <GoogleAuthButton
-            lang={lang}
-            mode="continue"
-            role={role}
-            redirectUrl={redirectUrl}
-            onError={(err) => setError(err)}
-            onLoadingChange={(isLoading) => setLoading(isLoading)}
-          />
-
-          {/* Divider */}
-          <div className="relative my-6 text-center">
-            <hr className="border-border-subtle" />
-            <span className="absolute left-1/2 -translate-x-1/2 -top-2.5 bg-surface-canvas px-3 text-xs text-text-tertiary">
-              {lang === 'ar' ? 'أو بالبريد / رقم الهاتف' : lang === 'fr' ? 'ou avec e-mail / téléphone' : 'or with email / phone'}
-            </span>
-          </div>
-
-          {/* Login Form */}
-          <form onSubmit={handleLogin} className="space-y-4">
+          {/* Form Section */}
+          <form onSubmit={handleLogin} className="flex flex-col gap-4" noValidate>
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1.5">
-                {lang === 'ar' ? 'البريد الإلكتروني أو رقم الهاتف' : lang === 'fr' ? 'E-mail ou numéro de téléphone' : 'Email or phone number'}
+              <label
+                htmlFor="identifierInput"
+                className="block text-[13px] font-medium text-text-primary mb-1.5"
+              >
+                {t.emailOrPhoneLabel}
               </label>
-              <div className="relative">
-                <span className="absolute left-3.5 rtl:right-3.5 rtl:left-auto top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none">
-                  {identifier.includes('@') ? (
-                    <Mail className="w-4 h-4" />
-                  ) : (
-                    <Phone className="w-4 h-4" />
-                  )}
+              <div className="relative flex items-center">
+                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
+                  person
                 </span>
                 <input
+                  id="identifierInput"
                   type="text"
-                  required
+                  autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder={
-                    role === 'PRO'
-                      ? (lang === 'ar' ? 'رقم هاتف الحرفي أو البريد الإلكتروني' : lang === 'fr' ? 'Numéro de mobile pro ou e-mail' : 'Pro mobile number or email')
-                      : (lang === 'ar'
-                          ? 'مثال: 0555123456 أو ahmed@gmail.com'
-                          : lang === 'fr'
-                          ? 'ex: 0555123456 ou ahmed@gmail.com'
-                          : 'e.g. 0555123456 or ahmed@gmail.com')
-                  }
-                  className="w-full bg-surface-subtle focus:bg-surface-canvas rounded-xl pl-10 pr-4 rtl:pr-10 rtl:pl-4 py-3 text-sm text-text-primary placeholder:text-text-tertiary outline-none transition-all duration-150 border border-transparent focus:border-primary-container focus:ring-2 focus:ring-primary-container/10"
+                  placeholder="example@email.com / 0550 12 34 56"
+                  required
+                  className="w-full min-h-[46px] ps-11 pe-4 py-2.5 rounded-lg border border-border-subtle bg-surface-subtle focus:bg-surface-canvas text-on-surface text-sm placeholder:text-text-tertiary outline-none transition-all focus:border-primary-container focus:ring-2 focus:ring-primary-container/20"
                 />
               </div>
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-text-primary">
-                  {t.passwordLabel}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setForgotOpen(true)}
-                  className="text-xs font-medium text-brand-emerald hover:underline"
-                >
-                  {lang === 'ar' ? 'نسيت كلمة المرور؟' : lang === 'fr' ? 'Mot de passe oublié ?' : 'Forgot password?'}
-                </button>
-              </div>
-              <div className="relative">
-                <span className="absolute left-3.5 rtl:right-3.5 rtl:left-auto top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none">
-                  <Lock className="w-4 h-4" />
+              <label
+                htmlFor="passwordInput"
+                className="block text-[13px] font-medium text-text-primary mb-1.5"
+              >
+                {t.passwordLabel}
+              </label>
+              <div className="relative flex items-center">
+                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
+                  lock
                 </span>
                 <input
+                  id="passwordInput"
                   type={showPassword ? 'text' : 'password'}
-                  required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-surface-subtle focus:bg-surface-canvas rounded-xl pl-10 pr-10 rtl:pr-10 rtl:pl-10 py-3 text-sm text-text-primary placeholder:text-text-tertiary outline-none transition-all duration-150 border border-transparent focus:border-primary-container focus:ring-2 focus:ring-primary-container/10"
+                  placeholder={lang === 'ar' ? 'أدخل كلمة المرور' : '••••••••'}
+                  required
+                  className="w-full min-h-[46px] ps-11 pe-12 py-2.5 rounded-lg border border-border-subtle bg-surface-subtle focus:bg-surface-canvas text-on-surface text-sm placeholder:text-text-tertiary outline-none transition-all focus:border-primary-container focus:ring-2 focus:ring-primary-container/20"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 rtl:left-3.5 rtl:right-auto top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-primary transition-colors cursor-pointer"
+                  aria-label={lang === 'ar' ? 'إظهار أو إخفاء كلمة المرور' : 'Toggle password'}
+                  className="absolute end-1.5 min-w-[40px] min-h-[40px] text-text-tertiary hover:text-primary-container transition-colors flex items-center justify-center rounded-md cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  <span className="material-symbols-outlined text-[20px]">
+                    {showPassword ? 'visibility_off' : 'visibility'}
+                  </span>
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
+            {/* Options Row */}
+            <div className="flex items-center justify-between pt-0.5">
+              <label className="flex items-center gap-2.5 min-h-[44px] cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded text-primary-container focus:ring-0 accent-primary-container"
+                  className="w-4 h-4 rounded border-border-strong text-primary-container focus:ring-primary-container cursor-pointer accent-primary-container"
                 />
-                <span className="text-xs text-text-secondary">
-                  {lang === 'ar' ? 'تذكر تسجيل دخولي' : lang === 'fr' ? 'Se souvenir de moi' : 'Remember me'}
+                <span className="text-sm text-text-secondary">
+                  {lang === 'ar' ? 'تذكرني' : lang === 'fr' ? 'Se souvenir de moi' : 'Remember me'}
                 </span>
               </label>
-            </div>
 
-            <div className="pt-2">
               <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3.5 px-4 rounded-xl bg-primary-container hover:bg-brand-emerald text-white text-sm font-bold transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setForgotError(null);
+                  setForgotSuccess(false);
+                  setForgotOpen(true);
+                }}
+                className="min-h-[44px] flex items-center text-[13px] font-medium text-primary-container hover:text-brand-emerald hover:underline transition-colors cursor-pointer"
               >
-                {loading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <span>
-                      {role === 'PRO'
-                        ? (lang === 'ar' ? 'دخول فضاء الحرفي' : lang === 'fr' ? 'Connexion Espace Pro' : 'Log in to Pro Portal')
-                        : t.loginBtn}
-                    </span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
+                {lang === 'ar' ? 'نسيت كلمة المرور؟' : lang === 'fr' ? 'Mot de passe oublié ?' : 'Forgot password?'}
               </button>
             </div>
+
+            {/* Primary CTA */}
+            <button
+              type="submit"
+              disabled={loading}
+              className="mt-1 w-full min-h-[48px] py-3 px-6 rounded-lg bg-primary-container hover:bg-forest-dark text-on-primary font-semibold text-[15px] transition-all shadow-md hover:shadow-lg active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+            >
+              <span>{loading ? t.loading : t.loginBtn}</span>
+              <span className="material-symbols-outlined text-[18px]">
+                {lang === 'ar' ? 'arrow_back' : 'arrow_forward'}
+              </span>
+            </button>
           </form>
 
-          {/* Trust Badges */}
-          <div className="mt-6 pt-5 border-t border-border-subtle flex items-center justify-around text-[11px] text-text-tertiary">
-            <div className="flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-secondary" />
-              <span>{lang === 'ar' ? 'تشفير آمن 256-Bit SSL' : lang === 'fr' ? 'Cryptage SSL 256-Bit' : '256-Bit SSL Encryption'}</span>
+          {/* Cross-links & Trust Footer inside Card */}
+          <div className="text-center mt-6 pt-5 bg-surface-container-low -mx-6 sm:-mx-8 -mb-8 sm:-mb-10 px-6 sm:px-8 pb-7 rounded-b-xl border-t border-border-subtle/60">
+            <p className="text-sm text-text-secondary">
+              {t.noAccount}{' '}
+              <Link
+                href={`/${lang}/auth/register`}
+                className="inline-flex items-center min-h-[44px] font-semibold text-primary-container hover:text-brand-emerald hover:underline transition-colors ms-1"
+              >
+                {t.signupBtn}
+              </Link>
+            </p>
+
+            {/* Pro Sign Up Switcher */}
+            <div className="mt-2 pt-3 border-t border-border-subtle/60 flex flex-col items-center justify-center gap-1.5">
+              <span className="text-xs text-text-tertiary">
+                {lang === 'ar'
+                  ? 'هل أنت حرفي أو صاحب مؤسسة؟'
+                  : lang === 'fr'
+                  ? 'Vous êtes artisan ou entreprise ?'
+                  : 'Are you an artisan or business?'}
+              </span>
+              <Link
+                href={`/${lang}/auth/register/pro`}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-surface-canvas border border-border-subtle hover:bg-surface-subtle text-[13px] text-secondary hover:text-brand-emerald font-semibold transition-all shadow-sm group"
+              >
+                <span>
+                  {lang === 'ar'
+                    ? 'تسجيل كحرفي أو مؤسسة'
+                    : lang === 'fr'
+                    ? 'S’inscrire comme Artisan / Pro'
+                    : 'Register as Pro / Business'}
+                </span>
+                <span className="material-symbols-outlined text-[16px]">
+                  {lang === 'ar' ? 'west' : 'east'}
+                </span>
+              </Link>
             </div>
-            <div className="h-3 w-px bg-border-subtle" />
-            <div className="flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-secondary" />
-              <span>{lang === 'ar' ? 'بيانات مشفرة ومحمية' : lang === 'fr' ? 'Données sécurisées' : 'Secure and Protected Data'}</span>
+
+            {/* Trust Badges */}
+            <div className="mt-5 pt-3 flex flex-col items-center justify-center gap-2 text-text-tertiary">
+              <div className="flex items-center gap-4 text-center text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[16px] text-primary-container">lock</span>
+                  <span>{lang === 'ar' ? 'اتصال مشفر وآمن' : 'Connexion sécurisée'}</span>
+                </div>
+                <span className="w-1 h-1 rounded-full bg-border-strong" />
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="material-symbols-outlined text-[16px] text-amber-star"
+                    style={{ fontVariationSettings: "'FILL' 1" }}
+                  >
+                    verified
+                  </span>
+                  <span>{lang === 'ar' ? 'حساب محمي' : 'Compte protégé'}</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Portal Switching Section */}
-        <div className="mt-8 space-y-3 text-center">
-          <div className="p-4 rounded-xl bg-surface-canvas border border-border-subtle flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2.5 text-text-secondary">
-              <div className="w-7 h-7 rounded-lg bg-surface-container flex items-center justify-center text-primary">
-                <User className="w-4 h-4" />
-              </div>
-              <div className="text-start">
-                <p className="font-semibold text-text-primary">
-                  {lang === 'ar' ? 'ليس لديك حساب زبون بعد؟' : lang === 'fr' ? 'Nouveau client ?' : 'New customer?'}
-                </p>
-                <p className="text-[11px] text-text-tertiary">
-                  {lang === 'ar' ? 'انشر طلباتك وتلقى عروض الأسعار مجاناً' : lang === 'fr' ? 'Demandez vos réparations gratuitement' : 'Post requests and receive free quotes'}
-                </p>
-              </div>
-            </div>
-            <Link
-              href={`/${lang}/auth/register`}
-              className="px-4 py-2 rounded-lg bg-surface-container-low hover:bg-surface-subtle font-semibold text-brand-emerald hover:text-primary transition-colors text-xs shrink-0"
-            >
-              {lang === 'ar' ? 'إنشاء حساب زبون ←' : lang === 'fr' ? 'Créer un compte client →' : 'Create customer account →'}
-            </Link>
+        {/* Contextual Guarantee Callout below main card */}
+        <div className="mt-7 flex items-center justify-center gap-3 text-text-secondary max-w-md px-2">
+          <div className="w-8 h-8 rounded-full bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed-variant shrink-0">
+            <span className="material-symbols-outlined text-[18px]">shield</span>
           </div>
-
-          <div className="p-4 rounded-xl bg-surface-tint-teal/60 border border-secondary/20 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2.5 text-text-secondary">
-              <div className="w-7 h-7 rounded-lg bg-secondary-container text-brand-emerald flex items-center justify-center">
-                <Building2 className="w-4 h-4" />
-              </div>
-              <div className="text-start">
-                <p className="font-semibold text-primary">
-                  {lang === 'ar' ? 'أنت حرفي أو شركة خدمات؟' : lang === 'fr' ? 'Vous êtes artisan ou entreprise ?' : 'Are you an artisan or service company?'}
-                </p>
-                <p className="text-[11px] text-text-secondary">
-                  {lang === 'ar' ? 'انضم إلينا واستقبل زبائن جدد في ولايتك' : lang === 'fr' ? 'Recevez des chantiers qualifiés dans votre wilaya' : 'Join us and receive qualified leads in your province'}
-                </p>
-              </div>
-            </div>
-            <Link
-              href={`/${lang}/auth/register/pro`}
-              className="px-4 py-2 rounded-lg bg-primary-container text-white hover:bg-brand-emerald font-semibold transition-colors text-xs shrink-0"
-            >
-              {lang === 'ar' ? 'تسجيل حرفي / شركة ←' : lang === 'fr' ? 'Rejoindre en tant que Pro →' : 'Join as a Pro →'}
-            </Link>
-          </div>
+          <span className="text-sm text-start">
+            {lang === 'ar' ? (
+              <>
+                منصة <strong>اقضيلي</strong> تضمن لك تجربة موثوقة وشفافة مع حرفيين معتمدين في جميع أنحاء الجزائر.
+              </>
+            ) : lang === 'fr' ? (
+              <>
+                <strong>Eqdili</strong> garantit une mise en relation fiable et transparente avec des artisans vérifiés.
+              </>
+            ) : (
+              <>
+                <strong>Eqdili</strong> guarantees a trusted, transparent connection with verified artisans across Algeria.
+              </>
+            )}
+          </span>
         </div>
       </div>
 
       {/* Forgot Password Modal */}
       {forgotOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-border-subtle animate-in fade-in zoom-in-95">
-            <h3 className="text-lg font-bold text-primary mb-2">
-              {lang === 'ar' ? 'استعادة كلمة المرور' : lang === 'fr' ? 'Réinitialiser votre mot de passe' : 'Reset your password'}
-            </h3>
-            <p className="text-xs text-text-secondary mb-4">
-              {lang === 'ar'
-                ? 'أدخل بريدك الإلكتروني المسجل لنرسل لك رابط تعيين كلمة المرور الجديدة.'
-                : lang === 'fr'
-                ? 'Saisissez votre adresse e-mail pour recevoir les instructions de réinitialisation.'
-                : 'Enter your registered email to receive reset instructions.'}
-            </p>
+        <div className="fixed inset-0 z-50 bg-forest-dark/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface-canvas rounded-2xl max-w-md w-full p-6 elevation-3 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-primary">
+                {lang === 'ar'
+                  ? 'استعادة كلمة المرور'
+                  : lang === 'fr'
+                  ? 'Réinitialiser le mot de passe'
+                  : 'Reset Password'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="w-9 h-9 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-text-secondary cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
 
             {forgotSuccess ? (
-              <div className="p-4 rounded-xl bg-emerald-50 text-emerald-800 text-xs flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>
+              <div className="p-4 rounded-xl bg-surface-tint-teal text-secondary text-sm font-medium text-center space-y-2">
+                <span className="material-symbols-outlined text-[32px]">mark_email_read</span>
+                <p>
                   {lang === 'ar'
-                    ? 'تم إرسال رابط الاستعادة إلى بريدك بنجاح'
-                    : lang === 'fr'
-                    ? 'Un lien de réinitialisation vous a été envoyé par e-mail'
-                    : 'A reset link has been sent to your email'}
-                </span>
+                    ? 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.'
+                    : 'Un lien de réinitialisation a été envoyé à votre adresse e-mail.'}
+                </p>
               </div>
             ) : (
               <form onSubmit={handleForgotPassword} className="space-y-4">
-                {forgotError && (
-                  <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg border border-red-200">
-                    {forgotError}
-                  </p>
-                )}
-                <div>
-                  <input
-                    type="email"
-                    required
-                    value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full bg-surface-subtle focus:bg-surface-canvas rounded-xl px-4 py-3 text-xs outline-none border border-border-subtle focus:border-primary-container"
-                  />
-                </div>
-                <div className="flex gap-2 justify-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForgotOpen(false);
-                      setForgotSuccess(false);
-                      setForgotError(null);
-                    }}
-                    className="px-3 py-2 rounded-lg text-xs font-semibold text-text-secondary hover:bg-surface-subtle cursor-pointer"
-                  >
-                    {t.cancel}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={forgotLoading}
-                    className="px-4 py-2 rounded-lg text-xs font-bold bg-primary-container text-white hover:bg-brand-emerald disabled:opacity-50 cursor-pointer"
-                  >
-                    {forgotLoading
-                      ? (lang === 'ar' ? 'جاري الإرسال...' : lang === 'fr' ? 'Envoi...' : 'Sending...')
-                      : (lang === 'ar' ? 'إرسال الرابط' : lang === 'fr' ? 'Envoyer' : 'Send Link')}
-                  </button>
-                </div>
+                <p className="text-xs text-text-secondary">
+                  {lang === 'ar'
+                    ? 'أدخل بريدك الإلكتروني المسجل وسنرسل لك رابط تعيين كلمة مرور جديدة.'
+                    : 'Entrez votre e-mail pour recevoir un lien de réinitialisation.'}
+                </p>
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full min-h-[46px] px-4 rounded-lg border border-border-strong bg-surface-subtle text-sm outline-none focus:border-primary-container ltr-override"
+                />
+                {forgotError && <p className="text-xs font-semibold text-error">{forgotError}</p>}
+                <button
+                  type="submit"
+                  disabled={forgotLoading}
+                  className="w-full min-h-[46px] rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {forgotLoading ? t.loading : lang === 'ar' ? 'إرسال الرابط' : 'Send Reset Link'}
+                </button>
               </form>
             )}
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
 
@@ -433,7 +438,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-[50vh] flex items-center justify-center">
+        <div className="min-h-[60vh] flex items-center justify-center">
           <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin" />
         </div>
       }

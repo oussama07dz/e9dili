@@ -1,30 +1,35 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { translations, Language, resolveLanguage, formatServiceName, formatCommuneName, formatWilayaName } from '@/lib/translations';
-import { fetchProProfile, updateProProfile, fetchServices, fetchCommunes, fetchWilayas } from '@/lib/api';
 import {
-  Wrench,
-  Sliders,
-  MapPin,
-  CheckCircle,
-  AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  ShieldCheck,
-  Building,
-} from 'lucide-react';
+  translations,
+  Language,
+  resolveLanguage,
+  formatServiceName,
+  formatCommuneName,
+  formatWilayaName,
+} from '@/lib/translations';
+import {
+  fetchProProfile,
+  updateProProfile,
+  fetchServices,
+  fetchCommunes,
+  fetchWilayas,
+  setAuthSession,
+} from '@/lib/api';
+import ProShell from '@/components/ProShell';
 
 function ProProfileContent() {
   const params = useParams();
   const router = useRouter();
   const rawLang = params?.lang as string;
   const lang: Language = resolveLanguage(rawLang);
+  const t = translations[lang] || translations.ar;
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [hasUnsaved, setHasUnsaved] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -34,32 +39,31 @@ function ProProfileContent() {
   const [coverageRadiusKm, setCoverageRadiusKm] = useState(15);
   const [allWilayas, setAllWilayas] = useState<any[]>([]);
   const [selectedWilayaCode, setSelectedWilayaCode] = useState<number | ''>('');
+  const [wilayaSearch, setWilayaSearch] = useState('');
+  const [wilayaDropdownOpen, setWilayaDropdownOpen] = useState(false);
+
   const [selectedCommuneId, setSelectedCommuneId] = useState<number | ''>('');
   const [allCommunes, setAllCommunes] = useState<any[]>([]);
   const [allServices, setAllServices] = useState<any[]>([]);
   const [selectedServiceSlugs, setSelectedServiceSlugs] = useState<string[]>([]);
   const [selectedCommuneIds, setSelectedCommuneIds] = useState<number[]>([]);
 
-  // 1. Initial Load: Profile, Services, Wilayas (58 wilayas)
   useEffect(() => {
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
-      setErrorMsg(lang === 'ar' ? 'يرجى تسجيل الدخول أولاً' : lang === 'fr' ? 'Connexion requise' : 'Login required');
+      setErrorMsg(lang === 'ar' ? 'يرجى تسجيل الدخول أولاً' : 'Connexion requise');
       setLoading(false);
       return;
     }
 
     Promise.all([
-      fetchProProfile(token).catch((err) => {
-        console.error(err);
-        return null;
-      }),
+      fetchProProfile(token).catch(() => null),
       fetchServices().catch(() => []),
       fetchWilayas(false).catch(() => []),
     ])
       .then(async ([profile, services, wilayas]) => {
-        if (services) setAllServices(services);
-        if (wilayas) setAllWilayas(wilayas);
+        if (Array.isArray(services)) setAllServices(services);
+        if (Array.isArray(wilayas)) setAllWilayas(wilayas);
 
         let initialWilayaCode: number | '' = '';
         let initialCommuneId: number | '' = '';
@@ -68,29 +72,27 @@ function ProProfileContent() {
           setBusinessName(profile.businessName || '');
           setBio(profile.bio || '');
           setCoverageRadiusKm(profile.coverageRadiusKm || 15);
-          if (profile.wilayaCode) {
-            initialWilayaCode = profile.wilayaCode;
+          if (profile.wilayaCode) initialWilayaCode = profile.wilayaCode;
+          if (profile.communeId) initialCommuneId = profile.communeId;
+          if (Array.isArray(profile.services)) {
+            setSelectedServiceSlugs(
+              profile.services.map((s: any) => s.service?.slug || s.slug).filter(Boolean)
+            );
           }
-          if (profile.communeId) {
-            initialCommuneId = profile.communeId;
-          }
-          if (profile.services) {
-            setSelectedServiceSlugs(profile.services.map((s: any) => s.service?.slug || s.slug).filter(Boolean));
-          }
-          if (profile.communeCoverage) {
+          if (Array.isArray(profile.communeCoverage)) {
             setSelectedCommuneIds(profile.communeCoverage.map((c: any) => c.communeId));
           }
         }
 
-        // If no wilaya yet from profile, default to active wilaya or first wilaya in list
-        if (!initialWilayaCode && wilayas && wilayas.length > 0) {
+        if (!initialWilayaCode && Array.isArray(wilayas) && wilayas.length > 0) {
           const activeW = wilayas.find((w: any) => w.isActive) || wilayas[0];
           initialWilayaCode = activeW ? activeW.code : wilayas[0].code;
         }
 
         setSelectedWilayaCode(initialWilayaCode);
+        const foundW = wilayas?.find((w: any) => Number(w.code) === Number(initialWilayaCode));
+        if (foundW) setWilayaSearch(formatWilayaName(foundW, lang));
 
-        // Fetch communes for the chosen wilaya
         if (initialWilayaCode) {
           const communes = await fetchCommunes(Number(initialWilayaCode)).catch(() => []);
           setAllCommunes(communes);
@@ -101,16 +103,15 @@ function ProProfileContent() {
           }
         }
       })
-      .catch((err) => {
-        setErrorMsg(err.message || (lang === 'ar' ? 'خطأ في التحميل' : lang === 'fr' ? 'Erreur de chargement' : 'Loading error'));
-      })
       .finally(() => setLoading(false));
   }, [lang]);
 
-  // 2. Fetch Communes whenever selectedWilayaCode changes
-  const handleWilayaChange = async (newWilayaCode: number) => {
+  const handleWilayaChange = async (newWilayaCode: number, label: string) => {
     setSelectedWilayaCode(newWilayaCode);
-    setSelectedCommuneIds([]); // Reset explicit additional communes on wilaya change
+    setWilayaSearch(label);
+    setWilayaDropdownOpen(false);
+    setSelectedCommuneIds([]);
+    setHasUnsaved(true);
     try {
       const communes = await fetchCommunes(newWilayaCode);
       setAllCommunes(communes);
@@ -119,27 +120,32 @@ function ProProfileContent() {
       } else {
         setSelectedCommuneId('');
       }
-    } catch (err) {
-      console.error('Failed to load communes for wilaya', newWilayaCode, err);
+    } catch {
       setAllCommunes([]);
       setSelectedCommuneId('');
     }
   };
 
   const toggleService = (slug: string) => {
+    setHasUnsaved(true);
     setSelectedServiceSlugs((prev) =>
       prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
     );
   };
 
-  const toggleCommuneCoverage = (id: number) => {
-    setSelectedCommuneIds((prev) =>
-      prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]
-    );
+  const addCommuneCoverage = (id: number) => {
+    if (!id) return;
+    setHasUnsaved(true);
+    setSelectedCommuneIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const removeCommuneCoverage = (id: number) => {
+    setHasUnsaved(true);
+    setSelectedCommuneIds((prev) => prev.filter((c) => c !== id));
+  };
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setSuccessMsg(null);
     setErrorMsg(null);
 
@@ -147,288 +153,533 @@ function ProProfileContent() {
     if (!token) return;
 
     if (!selectedWilayaCode) {
-      setErrorMsg(lang === 'ar' ? 'يرجى اختيار الولاية' : lang === 'fr' ? 'Veuillez sélectionner votre wilaya' : 'Please select your wilaya');
+      setErrorMsg(lang === 'ar' ? 'يرجى اختيار الولاية' : 'Veuillez sélectionner votre wilaya');
       return;
     }
-
     if (!selectedCommuneId) {
-      setErrorMsg(lang === 'ar' ? 'يرجى اختيار البلدية' : lang === 'fr' ? 'Veuillez sélectionner votre commune' : 'Please select your commune');
+      setErrorMsg(lang === 'ar' ? 'يرجى اختيار البلدية' : 'Veuillez sélectionner votre commune');
       return;
     }
-
     if (selectedServiceSlugs.length === 0) {
-      setErrorMsg(lang === 'ar' ? 'يرجى اختيار خدمة واحدة على الأقل' : lang === 'fr' ? 'Veuillez sélectionner au moins un service' : 'Please select at least one service');
+      setErrorMsg(lang === 'ar' ? 'يرجى اختيار خدمة واحدة على الأقل' : 'Sélectionnez au moins un service');
       return;
     }
 
     setSubmitting(true);
     try {
-      const baseCommune = allCommunes.find((c) => c.id === selectedCommuneId);
-
+      const baseCommune = allCommunes.find((c) => Number(c.id) === Number(selectedCommuneId));
       const payload = {
-        businessName: businessName.trim(),
+        businessName: businessName.trim() || 'Artisan Eqdili',
         bio: bio.trim() || undefined,
         wilayaCode: Number(selectedWilayaCode),
         communeId: Number(selectedCommuneId),
-        latitude: baseCommune?.latitude || 36.7538,
-        longitude: baseCommune?.longitude || 3.0588,
+        latitude: baseCommune?.latitude || 34.8504,
+        longitude: baseCommune?.longitude || 5.7281,
         coverageRadiusKm: Number(coverageRadiusKm),
         serviceSlugs: selectedServiceSlugs,
         coverageCommuneIds: selectedCommuneIds,
       };
 
       const updated = await updateProProfile(payload, token);
-      
-      // Update local storage session user if needed
       const savedUserStr = localStorage.getItem('eqdili_user');
       if (savedUserStr) {
         try {
           const savedUser = JSON.parse(savedUserStr);
-          savedUser.role = 'PRO';
+          if (savedUser.role !== 'ADMIN') {
+            savedUser.role = 'PRO';
+          }
           savedUser.proProfile = updated;
-          localStorage.setItem('eqdili_user', JSON.stringify(savedUser));
-        } catch (e) {
+          setAuthSession(updated?.accessToken || token, savedUser);
+        } catch {
           // ignore
         }
       }
 
-      setSuccessMsg(lang === 'ar' ? 'تم تحديث الملف الشخصي وإعدادات النطاق بنجاح!' : lang === 'fr' ? 'Profil et rayon de couverture mis à jour avec succès !' : 'Profile and coverage settings updated successfully!');
+      setHasUnsaved(false);
+      setSuccessMsg(
+        lang === 'ar'
+          ? 'تم حفظ التغييرات بنجاح'
+          : lang === 'fr'
+          ? 'Modifications enregistrées avec succès'
+          : 'Changes saved successfully'
+      );
     } catch (err: any) {
-      setErrorMsg(err.message || (lang === 'ar' ? 'خطأ في التحديث' : lang === 'fr' ? 'Erreur lors de la mise à jour' : 'Error updating profile'));
+      setErrorMsg(err.message || 'Error updating profile');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const Arrow = ChevronLeft;
+  const selectedWilayaObj = allWilayas.find((w) => Number(w.code) === Number(selectedWilayaCode));
+  const selectedWilayaName = selectedWilayaObj
+    ? formatWilayaName(selectedWilayaObj, lang)
+    : lang === 'ar' ? 'بسكرة' : 'Biskra';
+  const baseCommuneObj = allCommunes.find((c) => Number(c.id) === Number(selectedCommuneId));
+  const filteredWilayas = allWilayas.filter((w) =>
+    formatWilayaName(w, lang).toLowerCase().includes(wilayaSearch.trim().toLowerCase())
+  );
 
-  if (loading) {
-    return (
-      <div className="max-w-2xl mx-auto px-4 py-24 text-center">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-3" />
-        <p className="text-text-secondary text-xs">{lang === 'ar' ? 'جاري تحميل ملف الحرفي...' : lang === 'fr' ? 'Chargement du profil artisan...' : 'Loading artisan profile...'}</p>
-      </div>
-    );
-  }
+  const getServiceIcon = (slug: string) => {
+    if (slug.includes('fuite') || slug.includes('plomb') || slug.includes('chauffage')) return 'plumbing';
+    if (slug.includes('electr')) return 'electrical_services';
+    if (slug.includes('clim') || slug.includes('froid')) return 'ac_unit';
+    return 'home_repair_service';
+  };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 md:px-6 py-10">
-      {/* Top Header */}
-      <div className="flex items-center justify-between mb-6">
-        <Link
-          href={`/${lang}/pro`}
-          className="inline-flex items-center gap-1 text-xs font-bold text-text-secondary hover:text-primary transition-colors"
-        >
-          <Arrow className="w-4 h-4" />
-          <span>{lang === 'ar' ? 'العودة للوحة الحرفي' : lang === 'fr' ? 'Retour à l’espace Pro' : 'Back to Pro Portal'}</span>
-        </Link>
-      </div>
-
-      <div className="p-6 md:p-8 rounded-3xl bg-white border border-border-subtle shadow-sm">
-        <div className="flex items-center gap-3 pb-6 border-b border-border-subtle mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-surface-tint-teal text-secondary flex items-center justify-center">
-            <Sliders className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-black text-primary">
-              {lang === 'ar' ? 'إعدادات نطاق التغطية والخدمات' : lang === 'fr' ? 'Paramètres d’Intervention & Services' : 'Intervention Radius & Services'}
-            </h1>
-            <p className="text-xs text-text-secondary mt-0.5">
-              {lang === 'ar'
-                ? 'تحكم في الخدمات التي تقدمها والبلديات التي ترغب في تلقي طلبات التدخل منها في أي ولاية تختارها.'
-                : lang === 'fr'
-                ? 'Configurez vos spécialités techniques et votre rayon d’intervention dans la wilaya de votre choix.'
-                : 'Configure your service specialities and coverage radius in your selected province.'}
-            </p>
-          </div>
+    <ProShell lang={lang} activeNav="coverage">
+      {loading ? (
+        <div className="min-h-[50vh] flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin" />
         </div>
-
-        {errorMsg && (
-          <div className="mb-6 p-4 rounded-2xl bg-red-50 text-red-700 text-xs border border-red-200 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {successMsg && (
-          <div className="mb-6 p-4 rounded-2xl bg-green-50 text-green-700 text-xs border border-green-200 flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-green-600 shrink-0" />
-            <span>{successMsg}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-          {/* Business Name */}
-          <div>
-            <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-              {lang === 'ar' ? 'اسم الحرفي أو المؤسسة المصغرة' : lang === 'fr' ? 'Nom commercial ou d’artisan' : 'Business or Artisan Name'}
-            </label>
-            <input
-              type="text"
-              required
-              value={businessName}
-              onChange={(e) => setBusinessName(e.target.value)}
-              placeholder="Ex: Électro Froid"
-              className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm focus:outline-none focus:border-secondary"
-            />
-          </div>
-
-          {/* Bio */}
-          <div>
-            <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-              {lang === 'ar' ? 'نبذة عن الخبرة والتخصص (Bio)' : lang === 'fr' ? 'Expérience et garanties (Bio)' : 'Experience and Guarantees (Bio)'}
-            </label>
-            <textarea
-              rows={3}
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder="Ex: Plus de 10 ans d’expérience en installation split et maintenance froid commercial."
-              className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm focus:outline-none focus:border-secondary resize-none"
-            />
-          </div>
-
-          {/* Wilaya & Base Commune Selector (58 Wilayas) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      ) : (
+        <div className="space-y-6 pb-24">
+          {/* Page Header (Stitch 13) */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1 flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-secondary" />
-                <span>{lang === 'ar' ? 'الولاية الأساسية (58 ولاية)' : lang === 'fr' ? 'Wilaya de base (58 wilayas)' : 'Base Province (58 Wilayas)'}</span>
-              </label>
-              <select
-                value={selectedWilayaCode}
-                onChange={(e) => handleWilayaChange(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm focus:outline-none focus:border-secondary bg-white"
-              >
-                {allWilayas.map((w) => (
-                  <option key={w.code} value={w.code}>
-                    {w.code} - {formatWilayaName(w, lang)} {w.isActive ? '⭐' : ''}
-                  </option>
-                ))}
-              </select>
+              <h1 className="text-2xl sm:text-3xl font-bold text-text-primary">
+                {lang === 'ar' ? 'خدماتي ونطاقي' : t.servicesAndCoverage}
+              </h1>
+              <p className="text-sm sm:text-base text-text-secondary mt-1">
+                {lang === 'ar'
+                  ? 'ستصلك طلبات الزبائن في البلديات المحددة أو القريبة ضمن نطاق التغطية الذي تختاره.'
+                  : 'Recevez les demandes dans vos communes choisies ou dans le rayon défini.'}
+              </p>
             </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1 flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-secondary" />
-                <span>{lang === 'ar' ? 'بلدية الإقامة / نقطة الانطلاق' : lang === 'fr' ? 'Commune de base' : 'Base Municipality'}</span>
-              </label>
-              <select
-                value={selectedCommuneId}
-                onChange={(e) => setSelectedCommuneId(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm focus:outline-none focus:border-secondary bg-white"
+            <div
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full self-start text-xs font-semibold ${
+                hasUnsaved
+                  ? 'bg-amber-bg text-on-tertiary-fixed-variant'
+                  : 'bg-surface-tint-teal text-secondary'
+              }`}
+            >
+              <span
+                className="material-symbols-outlined text-[18px]"
+                style={!hasUnsaved ? { fontVariationSettings: "'FILL' 1" } : undefined}
               >
-                {allCommunes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {formatCommuneName(c, lang)} ({c.postalCode})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Coverage Radius Slider */}
-          <div className="p-5 rounded-2xl bg-surface-warm border border-border-subtle">
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-text-secondary uppercase flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-secondary" />
-                <span>{lang === 'ar' ? 'نطاق التغطية الجغرافي (PostGIS)' : lang === 'fr' ? 'Rayon de déplacement (km)' : 'Coverage Radius (km)'}</span>
-              </label>
-              <span className="font-mono font-bold text-secondary text-sm bg-surface-tint-teal px-3 py-1 rounded-full">
-                {coverageRadiusKm} km
+                {hasUnsaved ? 'pending' : 'check_circle'}
+              </span>
+              <span>
+                {hasUnsaved
+                  ? lang === 'ar' ? 'تغييرات غير محفوظة' : 'Modifications non enregistrées'
+                  : successMsg || (lang === 'ar' ? 'جميع التغييرات محفوظة' : 'Tout est enregistré')}
               </span>
             </div>
-            <input
-              type="range"
-              min={5}
-              max={50}
-              step={5}
-              value={coverageRadiusKm}
-              onChange={(e) => setCoverageRadiusKm(Number(e.target.value))}
-              className="w-full accent-secondary cursor-pointer"
-            />
-            <div className="flex justify-between text-[11px] text-text-tertiary font-mono mt-1">
-              <span>5 km</span>
-              <span>25 km</span>
-              <span>50 km</span>
-            </div>
           </div>
 
-          {/* Services Offered Selection */}
-          <div>
-            <label className="block text-xs font-bold text-text-secondary uppercase mb-2">
-              {lang === 'ar' ? 'الخدمات التي تقدمها' : lang === 'fr' ? 'Prestations proposées' : 'Services Offered'}
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {allServices.map((svc) => {
-                const isChecked = selectedServiceSlugs.includes(svc.slug);
-                return (
-                  <button
-                    key={svc.id}
-                    type="button"
-                    onClick={() => toggleService(svc.slug)}
-                    className={`p-3.5 rounded-2xl border text-xs font-semibold text-left rtl:text-right flex items-center justify-between transition-all cursor-pointer ${
-                      isChecked
-                        ? 'border-secondary bg-surface-tint-teal text-secondary'
-                        : 'border-border-subtle text-text-secondary hover:border-border-strong'
-                    }`}
+          {errorMsg && (
+            <div className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-semibold">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* 2-Column Layout */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Primary Column (8 cols) */}
+            <div className="lg:col-span-8 space-y-6">
+              {/* Business Identity */}
+              <section className="bg-surface-canvas rounded-xl p-5 sm:p-6 border border-border-subtle shadow-sm space-y-4">
+                <h2 className="text-base font-bold text-text-primary">
+                  {lang === 'ar' ? 'الهوية المهنية' : lang === 'fr' ? 'Identité professionnelle' : 'Business Identity'}
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-text-secondary mb-1.5">
+                      {lang === 'ar' ? 'الاسم التجاري / اسم الحرفي' : 'Nom commercial'}
+                    </label>
+                    <input
+                      type="text"
+                      value={businessName}
+                      onChange={(e) => {
+                        setBusinessName(e.target.value);
+                        setHasUnsaved(true);
+                      }}
+                      className="w-full min-h-[44px] rounded-lg border border-border-strong bg-surface-canvas px-3.5 text-sm outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-text-secondary mb-1.5">
+                      {lang === 'ar' ? 'نبذة قصيرة للزبائن' : 'Présentation courte'}
+                    </label>
+                    <input
+                      type="text"
+                      value={bio}
+                      onChange={(e) => {
+                        setBio(e.target.value);
+                        setHasUnsaved(true);
+                      }}
+                      className="w-full min-h-[44px] rounded-lg border border-border-strong bg-surface-canvas px-3.5 text-sm outline-none focus:border-secondary"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Trades Section */}
+              <section className="bg-surface-canvas rounded-xl p-5 sm:p-6 border border-border-subtle shadow-sm space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-text-primary">
+                      {lang === 'ar' ? 'التخصصات والخدمات التي تقدمها' : 'Services proposés'}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
+                      {lang === 'ar'
+                        ? 'اختر التخصصات التي ترغب في استقبال طلبات الزبائن لها.'
+                        : 'Sélectionnez les spécialités pour lesquelles vous souhaitez recevoir des demandes.'}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-secondary bg-surface-tint-teal px-3 py-1 rounded-full shrink-0">
+                    {selectedServiceSlugs.length} {lang === 'ar' ? 'محددة' : 'sélectionnés'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {allServices.map((srv) => {
+                    const selected = selectedServiceSlugs.includes(srv.slug);
+                    return (
+                      <button
+                        key={srv.slug}
+                        type="button"
+                        onClick={() => toggleService(srv.slug)}
+                        className={`min-h-[64px] flex items-center justify-between p-4 rounded-xl text-start transition-all cursor-pointer ${
+                          selected
+                            ? 'border-2 border-secondary bg-surface-tint-teal'
+                            : 'border border-border-subtle bg-surface-canvas hover:bg-surface-subtle'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${
+                              selected
+                                ? 'bg-surface-canvas text-secondary shadow-xs'
+                                : 'bg-surface-subtle text-text-secondary'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[24px]">
+                              {getServiceIcon(srv.slug)}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-sm font-bold truncate ${
+                              selected ? 'text-primary-container' : 'text-text-primary'
+                            }`}
+                          >
+                            {formatServiceName(srv, lang)}
+                          </span>
+                        </div>
+                        <span
+                          className={`material-symbols-outlined text-[24px] shrink-0 ${
+                            selected ? 'text-secondary' : 'text-outline-variant'
+                          }`}
+                          style={selected ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                        >
+                          {selected ? 'check_circle' : 'radio_button_unchecked'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Service Areas Section */}
+              <section className="bg-surface-canvas rounded-xl p-5 sm:p-6 border border-border-subtle shadow-sm space-y-5">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-text-primary">
+                    {lang === 'ar'
+                      ? 'نطاق التغطية الجغرافية — الولايات والبلديات'
+                      : 'Couverture géographique — Wilayas & Communes'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
+                    {lang === 'ar'
+                      ? 'حدد الولاية والبلديات التي يمكنك التنقل إليها لتقديم خدماتك.'
+                      : 'Définissez votre wilaya, commune principale et communes desservies.'}
+                  </p>
+                </div>
+
+                {/* Searchable Wilaya Selector */}
+                <div className="space-y-2 relative">
+                  <label className="block text-sm font-bold text-text-primary" htmlFor="wilaya-search">
+                    {lang === 'ar' ? 'الولاية الأساسية' : 'Wilaya principale'}
+                  </label>
+                  <div className="relative">
+                    <span className="material-symbols-outlined text-text-secondary absolute start-3.5 top-1/2 -translate-y-1/2 text-[20px]">
+                      search
+                    </span>
+                    <input
+                      id="wilaya-search"
+                      type="text"
+                      autoComplete="off"
+                      value={wilayaSearch}
+                      onFocus={() => setWilayaDropdownOpen(true)}
+                      onChange={(e) => {
+                        setWilayaSearch(e.target.value);
+                        setWilayaDropdownOpen(true);
+                      }}
+                      placeholder={lang === 'ar' ? 'ابحث عن ولاية...' : 'Rechercher une wilaya...'}
+                      className="w-full h-12 ps-11 pe-10 rounded-lg border border-border-strong bg-surface-canvas text-sm text-text-primary focus:border-secondary focus:ring-2 focus:ring-secondary/20 outline-none"
+                    />
+                    <span className="material-symbols-outlined text-secondary absolute end-3.5 top-1/2 -translate-y-1/2 text-[20px]">
+                      location_on
+                    </span>
+                  </div>
+
+                  {wilayaDropdownOpen && filteredWilayas.length > 0 && (
+                    <div className="absolute z-20 w-full mt-1 bg-surface-canvas border border-border-subtle rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                      {filteredWilayas.map((w) => {
+                        const label = formatWilayaName(w, lang);
+                        return (
+                          <button
+                            key={w.code}
+                            type="button"
+                            onClick={() => handleWilayaChange(w.code, label)}
+                            className="w-full text-start px-4 py-2.5 text-sm hover:bg-surface-tint-teal hover:text-primary-container transition-colors cursor-pointer"
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Primary Base Commune */}
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-bold text-text-primary">
+                    {lang === 'ar' ? 'بلدية الإقامة / الانطلاق' : 'Commune de base'}
+                  </label>
+                  <select
+                    value={selectedCommuneId}
+                    onChange={(e) => {
+                      setSelectedCommuneId(Number(e.target.value));
+                      setHasUnsaved(true);
+                    }}
+                    className="w-full h-11 rounded-lg border border-border-strong bg-surface-warm px-3 text-sm text-text-primary outline-none focus:border-secondary"
                   >
-                    <span>{formatServiceName(svc, lang)}</span>
-                    {isChecked && <CheckCircle className="w-4 h-4 text-secondary shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                    {allCommunes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {formatCommuneName(c, lang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-          {/* Explicit Commune Coverage List */}
-          <div>
-            <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-              {lang === 'ar' ? 'بلديات التغطية الإضافية في نفس الولاية (اختياري)' : lang === 'fr' ? 'Communes couvertes explicitement (optionnel)' : 'Explicitly Covered Municipalities (optional)'}
-            </label>
-            <p className="text-[11px] text-text-tertiary mb-3">
-              {lang === 'ar'
-                ? 'المطابقة المكانية PostGIS تطابق طلبات الزبائن إما بالنطاق الدائري (كم) أو بالبلديات المحددة هنا.'
-                : lang === 'fr'
-                ? 'Le moteur spatial PostGIS matche vos leads soit par rayon (km), soit par sélection explicite des communes.'
-                : 'The PostGIS spatial engine matches your leads either by radius (km) or explicit commune selection.'}
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto p-2 border border-border-subtle rounded-2xl">
-              {allCommunes.map((c) => {
-                const isSelected = selectedCommuneIds.includes(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => toggleCommuneCoverage(c.id)}
-                    className={`p-2 rounded-xl text-[11px] font-medium text-left rtl:text-right border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-secondary bg-surface-tint-teal text-secondary font-bold'
-                        : 'border-border-subtle text-text-secondary hover:bg-surface-subtle'
-                    }`}
+                {/* Additional Covered Communes Chips */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-sm font-bold text-text-primary">
+                      {lang === 'ar'
+                        ? `البلديات المختارة في ${selectedWilayaName}`
+                        : `Communes couvertes (${selectedWilayaName})`}
+                    </label>
+                    <span className="text-xs text-text-secondary">
+                      {selectedCommuneIds.length} {lang === 'ar' ? 'بلديات إضافية' : 'communes'}
+                    </span>
+                  </div>
+
+                  {selectedCommuneIds.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedCommuneIds.map((cid) => {
+                        const cObj = allCommunes.find((c) => Number(c.id) === Number(cid));
+                        const name = cObj ? formatCommuneName(cObj, lang) : `#${cid}`;
+                        return (
+                          <span
+                            key={cid}
+                            className="inline-flex items-center gap-1.5 bg-surface-tint-teal text-primary-container border border-secondary/30 px-3.5 py-1.5 rounded-full text-xs font-semibold"
+                          >
+                            <span>{name}</span>
+                            <button
+                              type="button"
+                              onClick={() => removeCommuneCoverage(cid)}
+                              className="hover:text-error transition-colors font-bold cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <select
+                    value=""
+                    onChange={(e) => addCommuneCoverage(Number(e.target.value))}
+                    className="w-full h-11 rounded-lg border border-border-strong bg-surface-warm px-3 text-sm text-text-primary outline-none focus:border-secondary"
                   >
-                    {formatCommuneName(c, lang)}
-                  </button>
-                );
-              })}
+                    <option value="">
+                      {lang === 'ar' ? '+ أضف بلدية أخرى...' : '+ Ajouter une commune...'}
+                    </option>
+                    {allCommunes
+                      .filter((c) => !selectedCommuneIds.includes(c.id))
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {formatCommuneName(c, lang)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {/* Coverage Radius Slider */}
+                <div className="pt-4 border-t border-border-subtle space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-bold text-text-primary" htmlFor="radius-slider">
+                      {lang === 'ar' ? 'نصف قطر التغطية الإضافي' : 'Rayon de couverture'}
+                    </label>
+                    <span className="bg-primary-container text-on-primary px-3 py-1 rounded-full text-xs font-bold">
+                      {coverageRadiusKm} {lang === 'ar' ? 'كم' : 'km'}
+                    </span>
+                  </div>
+                  <input
+                    id="radius-slider"
+                    type="range"
+                    min={5}
+                    max={50}
+                    step={5}
+                    value={coverageRadiusKm}
+                    onChange={(e) => {
+                      setCoverageRadiusKm(Number(e.target.value));
+                      setHasUnsaved(true);
+                    }}
+                    className="eqdili-range w-full h-2 bg-surface-container-high rounded-lg appearance-none cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[11px] text-text-tertiary">
+                    <span>5 {lang === 'ar' ? 'كم' : 'km'}</span>
+                    <span>25 {lang === 'ar' ? 'كم' : 'km'}</span>
+                    <span>50 {lang === 'ar' ? 'كم' : 'km'}</span>
+                  </div>
+                  <p className="text-xs text-text-secondary bg-surface-warm p-3 rounded-lg">
+                    {lang === 'ar'
+                      ? 'يساعدك هذا النطاق على استقبال الطلبات القريبة من بلديتك الأساسية عبر نظام المطابقة الجغرافية.'
+                      : 'Ce rayon permet de recevoir les demandes à proximité de votre commune de base.'}
+                  </p>
+                </div>
+              </section>
+            </div>
+
+            {/* Secondary Column (4 cols) */}
+            <div className="lg:col-span-4 space-y-6">
+              {/* Small Map Preview */}
+              <section className="bg-surface-canvas rounded-xl p-5 border border-border-subtle shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-text-primary">
+                    {lang === 'ar' ? 'معاينة نطاق التغطية' : 'Aperçu couverture'}
+                  </h2>
+                  <span className="text-xs font-semibold text-secondary bg-surface-tint-teal px-2.5 py-1 rounded-full">
+                    {selectedWilayaName}
+                  </span>
+                </div>
+                <div className="relative w-full h-52 rounded-xl overflow-hidden bg-surface-warm border border-border-subtle">
+                  <svg className="w-full h-full" viewBox="0 0 320 220" xmlns="http://www.w3.org/2000/svg">
+                    <rect fill="#F9F9F8" height="220" width="320" />
+                    <path d="M0 110 Q 160 95 320 120" fill="none" stroke="#E5E7EB" strokeWidth="2" />
+                    <path d="M150 0 Q 165 110 140 220" fill="none" stroke="#E5E7EB" strokeWidth="2" />
+                    <path d="M40 30 L 280 190" fill="none" stroke="#E5E7EB" strokeDasharray="4 4" strokeWidth="1.5" />
+                    <circle
+                      cx="160"
+                      cy="110"
+                      fill="#0c6b59"
+                      fillOpacity="0.12"
+                      r={Math.min(100, 35 + coverageRadiusKm * 1.25)}
+                      stroke="#0c6b59"
+                      strokeDasharray="5 3"
+                      strokeWidth="1.5"
+                    />
+                    <g transform="translate(160, 110)">
+                      <circle fill="#0b3b48" r="6" />
+                      <circle fill="#0b3b48" fillOpacity="0.2" r="10" />
+                      <text fill="#1A1C1E" fontSize="11" fontWeight="600" textAnchor="middle" x="0" y="-14">
+                        {baseCommuneObj ? formatCommuneName(baseCommuneObj, lang) : selectedWilayaName}
+                      </text>
+                    </g>
+                  </svg>
+                </div>
+                <p className="text-xs text-text-secondary text-center">
+                  {lang === 'ar'
+                    ? 'نطاق التغطية المقدر حول بلديتك المحددة'
+                    : 'Zone estimée autour de votre commune de base'}
+                </p>
+              </section>
+
+              {/* Review Summary */}
+              <section className="bg-surface-canvas rounded-xl p-5 border border-border-subtle shadow-sm space-y-4">
+                <h2 className="text-base font-bold text-text-primary">
+                  {lang === 'ar' ? 'ملخص الإعدادات الحالية' : 'Résumé des paramètres'}
+                </h2>
+                <div className="space-y-3 divide-y divide-border-subtle text-sm">
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-text-secondary">
+                      {lang === 'ar' ? 'التخصصات المختارة' : 'Spécialités'}
+                    </span>
+                    <span className="font-bold text-primary-container">
+                      {selectedServiceSlugs.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-3">
+                    <span className="text-text-secondary">{lang === 'ar' ? 'الولاية' : 'Wilaya'}</span>
+                    <span className="font-bold text-primary-container">{selectedWilayaName}</span>
+                  </div>
+                  <div className="flex items-center justify-between pt-3">
+                    <span className="text-text-secondary">
+                      {lang === 'ar' ? 'البلديات الإضافية' : 'Communes'}
+                    </span>
+                    <span className="font-bold text-primary-container">{selectedCommuneIds.length}</span>
+                  </div>
+                  <div className="flex items-center justify-between pt-3">
+                    <span className="text-text-secondary">
+                      {lang === 'ar' ? 'نصف قطر التغطية' : 'Rayon'}
+                    </span>
+                    <span className="font-bold text-secondary">
+                      {coverageRadiusKm} {lang === 'ar' ? 'كم' : 'km'}
+                    </span>
+                  </div>
+                </div>
+              </section>
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-4 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold transition-all shadow-md disabled:opacity-50 mt-4 cursor-pointer"
-          >
-            {submitting ? (lang === 'ar' ? 'جاري الحفظ...' : lang === 'fr' ? 'Enregistrement...' : 'Saving...') : lang === 'ar' ? 'حفظ التعديلات' : lang === 'fr' ? 'Enregistrer les modifications' : 'Save Changes'}
-          </button>
-        </form>
-      </div>
-    </div>
+          {/* Sticky Bottom Action Bar */}
+          <div className="sticky bottom-16 md:bottom-0 bg-surface-canvas border-t border-border-subtle px-5 py-4 rounded-xl shadow-sm z-30 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-secondary">
+              <span className="material-symbols-outlined text-[18px]">
+                {hasUnsaved ? 'pending' : 'check_circle'}
+              </span>
+              <span>
+                {hasUnsaved
+                  ? lang === 'ar' ? 'لديك تغييرات غير محفوظة' : 'Modifications en attente'
+                  : successMsg || (lang === 'ar' ? 'جميع التغييرات محفوظة' : 'Enregistré')}
+              </span>
+            </div>
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => router.push(`/${lang}/pro`)}
+                className="flex-1 sm:flex-none min-h-[44px] px-5 rounded-lg border border-primary-container text-primary-container hover:bg-surface-subtle text-sm font-semibold cursor-pointer"
+              >
+                {lang === 'ar' ? 'إلغاء' : 'Annuler'}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleSubmit()}
+                className="flex-1 sm:flex-none min-h-[44px] px-7 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-bold shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+              >
+                {submitting ? t.loading : lang === 'ar' ? 'حفظ التغييرات' : t.saveChanges}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </ProShell>
   );
 }
 
 export default function ProProfilePage() {
   return (
-    <Suspense fallback={<div className="py-24 text-center">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-[60vh] flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
       <ProProfileContent />
     </Suspense>
   );

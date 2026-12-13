@@ -2,43 +2,32 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation';
-import { translations, Language, resolveLanguage, formatServiceName, formatCommuneName, formatStatus, formatUrgency } from '@/lib/translations';
-import { fetchCommunes, fetchWilayas, fetchCustomerRequests, getFileUrl } from '@/lib/api';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import {
-  Search,
-  MapPin,
-  ArrowRight,
-  ArrowLeft,
-  Star,
-  CheckCircle,
-  Shield,
-  Clock,
-  Sparkles,
-  PhoneOff,
-  Flame,
-  Zap,
-  Droplets,
-  Tv,
-  PlusCircle,
-  ClipboardList,
-  Coins,
-  ChevronRight,
-  ChevronLeft,
-  Wrench,
-  AlertCircle,
-  User,
-} from 'lucide-react';
+  translations,
+  Language,
+  resolveLanguage,
+  formatServiceName,
+  formatCommuneName,
+  formatWilayaName,
+  formatStatus,
+  formatUrgency,
+} from '@/lib/translations';
+import {
+  fetchCommunes,
+  fetchWilayas,
+  fetchCustomerRequests,
+  fetchCurrentUser,
+  setAuthSession,
+  clearAuthSession,
+} from '@/lib/api';
+import MobileBottomNav from '@/components/MobileBottomNav';
 
 // --- CUSTOMER DASHBOARD (Rendered when signed in as CUSTOMER) ---
-function CustomerDashboard({ lang, currentUser }: { lang: Language; currentUser: any }) {
-  const t = translations[lang] || translations.fr;
-  const isRtl = lang === 'ar';
-  const Arrow = ArrowRight;
-
+function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; currentUser: any; notice?: string | null }) {
+  const t = translations[lang] || translations.ar;
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem('eqdili_token');
@@ -55,929 +44,801 @@ function CustomerDashboard({ lang, currentUser }: { lang: Language; currentUser:
       })
       .catch((err) => {
         console.error('Error fetching customer requests:', err);
-        setError(err.message || 'Failed to load requests');
       })
       .finally(() => setLoading(false));
   }, []);
 
-  const getStatusBadge = (status: string) => {
-    const text = formatStatus(status, lang);
-    switch (status) {
-      case 'OPEN':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-            {text}
-          </span>
-        );
-      case 'QUOTED':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
-            {text}
-          </span>
-        );
-      case 'ASSIGNED':
-      case 'IN_PROGRESS':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-200">
-            {text}
-          </span>
-        );
-      case 'COMPLETED':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            {text}
-          </span>
-        );
-      case 'CANCELLED':
-        return (
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700 border border-gray-200">
-            {text}
-          </span>
-        );
-      default:
-        return (
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700">
-            {text}
-          </span>
-        );
-    }
-  };
+  const openRequests = requests.filter((r) => r.status !== 'COMPLETED' && r.status !== 'CANCELLED');
+  const completedRequests = requests.filter((r) => r.status === 'COMPLETED' || r.status === 'CANCELLED');
 
-  const getUrgencyText = (urgency: string) => {
-    return formatUrgency(urgency, lang);
-  };
+  const shortcuts = [
+    {
+      slug: 'reparation-fuite-eau',
+      icon: 'plumbing',
+      title: lang === 'ar' ? 'الترصيص والتدفئة' : t.catPlumbing,
+    },
+    {
+      slug: 'panne-electrique-urgence',
+      icon: 'bolt',
+      title: lang === 'ar' ? 'الكهرباء المنزلية' : t.catElectrical,
+    },
+    {
+      slug: 'reparation-climatiseur',
+      icon: 'ac_unit',
+      title: lang === 'ar' ? 'التكييف والتبريد' : t.catHvac,
+    },
+    {
+      slug: 'depannage-machine-a-laver',
+      icon: 'kitchen',
+      title: lang === 'ar' ? 'تصليح الأجهزة' : t.catAppliance,
+    },
+  ];
+
+  const firstName = (currentUser?.fullName || '').split(' ')[0] || (lang === 'ar' ? 'أمين' : 'Client');
 
   return (
-    <div className="w-full min-h-[calc(100vh-4rem)] bg-background py-8 md:py-12 px-4 md:px-6">
-      <div className="max-w-[1280px] mx-auto space-y-8">
-        {/* Welcome Banner */}
-        <div className="p-6 md:p-8 rounded-3xl bg-forest-dark text-white shadow-md relative overflow-hidden">
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-secondary-fixed text-xs font-semibold mb-3 border border-white/10">
-                <Shield className="w-3.5 h-3.5 text-secondary-fixed" />
-                <span>{t.wilayaBiskraPilot}</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-                {lang === 'ar' ? `مرحباً بك، ${currentUser.fullName} 👋` : lang === 'fr' ? `Bienvenue, ${currentUser.fullName} 👋` : `Welcome, ${currentUser.fullName} 👋`}
-              </h1>
-              <p className="text-sm text-surface-subtle mt-1 max-w-xl">
-                {lang === 'ar'
-                  ? 'تابع عروض أسعار الحرفيين لطلباتك، وتواصل مع الحرفي المختار مباشرة بدون وسيط.'
-                  : lang === 'fr'
-                  ? 'Consultez les devis des artisans pour vos interventions et suivez l’avancement de vos réparations.'
-                  : 'Track artisan quotes for your home requests and connect directly with the chosen professional.'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href={`/${lang}/request/reparation-climatiseur`}
-                className="px-6 py-3 rounded-full bg-primary-container hover:bg-brand-emerald text-white text-xs md:text-sm font-bold shadow-md transition-all flex items-center gap-2"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>{t.postNewRequest}</span>
-              </Link>
-
-              <Link
-                href={`/${lang}/profile`}
-                className="px-5 py-3 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs md:text-sm font-semibold transition-all border border-white/15 flex items-center gap-1.5"
-              >
-                <User className="w-4 h-4 text-secondary-fixed" />
-                <span>{t.profileTitle}</span>
-              </Link>
-            </div>
+    <div className="min-h-screen bg-surface pb-24 md:pb-12">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 md:pt-10 space-y-6 md:space-y-8">
+        {notice === 'unauthorized' && (
+          <div className="bg-amber-bg/70 border border-amber-star/40 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-medium text-on-tertiary-fixed">
+            <span className="material-symbols-outlined text-[20px] shrink-0">lock</span>
+            <span>
+              {lang === 'ar'
+                ? 'ليست لديك صلاحية الوصول إلى تلك الصفحة.'
+                : lang === 'fr'
+                ? 'Vous n’avez pas l’autorisation d’accéder à cette page.'
+                : 'You do not have permission to access that page.'}
+            </span>
           </div>
-        </div>
+        )}
 
-        {/* Quick Service Categories Launcher */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg md:text-xl font-black text-primary flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-secondary" />
-              <span>{t.quickServices}</span>
-            </h2>
+        {/* Welcome & Primary Action */}
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface-container-lowest rounded-2xl p-5 sm:p-7 border border-border-subtle elevation-1">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-primary">
+              {lang === 'ar' ? `مرحباً، ${firstName}` : lang === 'fr' ? `Bonjour, ${firstName}` : `Welcome, ${firstName}`}
+            </h1>
+            <p className="text-sm sm:text-base text-text-secondary mt-1">
+              {lang === 'ar'
+                ? 'تابع طلباتك وعروض الأسعار أو أضف طلباً جديداً'
+                : lang === 'fr'
+                ? 'Suivez vos demandes et devis ou créez une nouvelle intervention'
+                : 'Track your repair requests and quotes or submit a new one'}
+            </p>
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="flex items-center gap-3">
             <Link
               href={`/${lang}/request/reparation-climatiseur`}
-              className="p-4 rounded-2xl bg-white border border-border-subtle hover:border-secondary hover:shadow-md transition-all flex flex-col items-center text-center group"
+              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
             >
-              <div className="w-12 h-12 rounded-xl bg-surface-tint-teal text-secondary flex items-center justify-center mb-2.5 group-hover:scale-110 transition-transform">
-                <Flame className="w-6 h-6" />
-              </div>
-              <span className="text-xs md:text-sm font-bold text-primary">{t.catHvac}</span>
-              <span className="text-[10px] text-text-tertiary mt-0.5">
-                {lang === 'ar' ? 'تصليح وشحن غاز' : lang === 'fr' ? 'Clim & Dépannage' : 'AC & Cooling'}
-              </span>
+              <span className="material-symbols-outlined text-[20px]">add</span>
+              <span>{lang === 'ar' ? 'طلب خدمة' : t.postNewRequest}</span>
             </Link>
-
             <Link
-              href={`/${lang}/request/reparation-fuite-eau`}
-              className="p-4 rounded-2xl bg-white border border-border-subtle hover:border-secondary hover:shadow-md transition-all flex flex-col items-center text-center group"
+              href={`/${lang}/profile`}
+              className="hidden sm:inline-flex min-h-[46px] px-4 py-2.5 rounded-xl border border-border-strong bg-surface-canvas hover:bg-surface-subtle text-primary font-semibold text-sm items-center gap-1.5 transition-all"
             >
-              <div className="w-12 h-12 rounded-xl bg-surface-tint-teal text-secondary flex items-center justify-center mb-2.5 group-hover:scale-110 transition-transform">
-                <Droplets className="w-6 h-6" />
-              </div>
-              <span className="text-xs md:text-sm font-bold text-primary">{t.catPlumbing}</span>
-              <span className="text-[10px] text-text-tertiary mt-0.5">
-                {lang === 'ar' ? 'تسربات وسخانات' : lang === 'fr' ? 'Fuites & Chauffe-eau' : 'Leaks & Heaters'}
-              </span>
-            </Link>
-
-            <Link
-              href={`/${lang}/request/panne-electrique-urgence`}
-              className="p-4 rounded-2xl bg-white border border-border-subtle hover:border-secondary hover:shadow-md transition-all flex flex-col items-center text-center group"
-            >
-              <div className="w-12 h-12 rounded-xl bg-surface-tint-teal text-secondary flex items-center justify-center mb-2.5 group-hover:scale-110 transition-transform">
-                <Zap className="w-6 h-6" />
-              </div>
-              <span className="text-xs md:text-sm font-bold text-primary">{t.catElectrical}</span>
-              <span className="text-[10px] text-text-tertiary mt-0.5">
-                {lang === 'ar' ? 'شورت وطابلو' : lang === 'fr' ? 'Court-circuit & LED' : 'Shorts & Panels'}
-              </span>
-            </Link>
-
-            <Link
-              href={`/${lang}/request/depannage-machine-a-laver`}
-              className="p-4 rounded-2xl bg-white border border-border-subtle hover:border-secondary hover:shadow-md transition-all flex flex-col items-center text-center group"
-            >
-              <div className="w-12 h-12 rounded-xl bg-surface-tint-teal text-secondary flex items-center justify-center mb-2.5 group-hover:scale-110 transition-transform">
-                <Tv className="w-6 h-6" />
-              </div>
-              <span className="text-xs md:text-sm font-bold text-primary">{t.catAppliance}</span>
-              <span className="text-[10px] text-text-tertiary mt-0.5">
-                {lang === 'ar' ? 'غسالات وثلاجات' : lang === 'fr' ? 'Lave-linge & Frigo' : 'Washers & Fridges'}
-              </span>
+              <span className="material-symbols-outlined text-[18px]">person</span>
+              <span>{t.profileTitle}</span>
             </Link>
           </div>
-        </div>
+        </section>
 
-        {/* My Requests Section */}
-        <div className="space-y-4">
+        {/* Privacy Reminder */}
+        <section className="bg-surface-tint-teal rounded-xl px-4 py-3.5 border border-secondary/15 flex items-start gap-3">
+          <span className="material-symbols-outlined text-secondary text-[20px] mt-0.5 shrink-0">
+            shield_lock
+          </span>
+          <p className="text-sm text-on-secondary-fixed-variant leading-relaxed">
+            {lang === 'ar'
+              ? 'رقم هاتفك يبقى مخفياً تماماً حتى تقبل عرض أحد الحرفيين.'
+              : lang === 'fr'
+              ? 'Votre numéro de téléphone reste masqué jusqu’à ce que vous acceptiez un devis.'
+              : 'Your phone number remains strictly hidden until you accept an artisan quote.'}
+          </p>
+        </section>
+
+        {/* Quick Service Shortcuts */}
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-primary">
+            {lang === 'ar' ? 'خدمات سريعة' : t.quickServices}
+          </h2>
+          <div className="flex md:grid md:grid-cols-4 gap-3 overflow-x-auto no-scrollbar pb-1 snap-x">
+            {shortcuts.map((s) => (
+              <Link
+                key={s.slug}
+                href={`/${lang}/request/${s.slug}`}
+                className="snap-start shrink-0 md:shrink min-h-[52px] bg-surface-container-lowest border border-border-subtle rounded-xl px-4 py-3.5 flex items-center gap-3 hover:border-primary-container hover:bg-surface-tint-teal transition-all"
+              >
+                <span className="material-symbols-outlined text-[22px] text-secondary">{s.icon}</span>
+                <span className="text-sm font-semibold text-on-surface whitespace-nowrap">{s.title}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* Open Requests */}
+        <section className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg md:text-xl font-black text-primary flex items-center gap-2">
-              <ClipboardList className="w-5 h-5 text-secondary" />
-              <span>{t.activeRequests}</span>
+            <h2 className="text-lg sm:text-xl font-bold text-primary">
+              {lang === 'ar' ? 'الطلبات المفتوحة' : t.activeRequests}
             </h2>
-            <span className="text-xs font-semibold text-text-tertiary font-mono">
-              {requests.length} {lang === 'ar' ? 'طلب' : lang === 'fr' ? 'demandes' : 'requests'}
+            <span className="bg-secondary-container text-on-secondary-container px-3 py-1 rounded-full text-xs font-bold">
+              {openRequests.length} {lang === 'ar' ? 'نشطة' : lang === 'fr' ? 'actives' : 'active'}
             </span>
           </div>
 
           {loading ? (
-            <div className="p-12 text-center bg-white rounded-3xl border border-border-subtle">
+            <div className="p-10 text-center bg-surface-container-lowest rounded-2xl border border-border-subtle">
               <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-xs text-text-secondary">
-                {lang === 'ar' ? 'جاري تحميل طلباتك...' : lang === 'fr' ? 'Chargement de vos demandes...' : 'Loading your requests...'}
-              </p>
+              <p className="text-sm text-text-secondary">{t.loading}</p>
             </div>
-          ) : requests.length === 0 ? (
-            <div className="p-8 md:p-12 rounded-3xl bg-white border border-border-subtle text-center flex flex-col items-center justify-center">
-              <div className="w-16 h-16 rounded-2xl bg-surface-tint-teal text-secondary flex items-center justify-center mb-4">
-                <ClipboardList className="w-8 h-8" />
+          ) : openRequests.length === 0 ? (
+            <div className="bg-surface-warm rounded-2xl p-6 sm:p-8 border border-border-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[22px]">tips_and_updates</span>
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-primary">
+                    {lang === 'ar' ? 'كيف تبدأ أول طلب إصلاح؟' : t.noRequestsYet}
+                  </h3>
+                  <p className="text-sm text-text-secondary mt-1 max-w-xl leading-relaxed">
+                    {lang === 'ar'
+                      ? 'صف المشكلة وحدد بلديتك في أقل من دقيقة، وستصلك عروض أسعار من حرفيين موثوقين دون كشف رقمك.'
+                      : t.noRequestsSub}
+                  </p>
+                </div>
               </div>
-              <h3 className="text-lg font-bold text-primary mb-1">{t.noRequestsYet}</h3>
-              <p className="text-xs md:text-sm text-text-secondary max-w-md mb-6">
-                {t.noRequestsSub}
-              </p>
               <Link
                 href={`/${lang}/request/reparation-climatiseur`}
-                className="px-6 py-3 rounded-full bg-primary-container hover:bg-brand-emerald text-white text-xs md:text-sm font-bold shadow-sm transition-all flex items-center gap-2"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold whitespace-nowrap transition-all"
               >
-                <PlusCircle className="w-4 h-4" />
-                <span>{t.postNewRequest}</span>
+                {t.postNewRequest}
               </Link>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {requests.map((req) => {
+              {openRequests.map((req) => {
                 const quotesCount = req.quotes?.length || 0;
                 const acceptedQuote = req.quotes?.find((q: any) => q.status === 'ACCEPTED');
 
                 return (
-                  <div
+                  <article
                     key={req.id}
-                    className="p-5 md:p-6 rounded-3xl bg-white border border-border-subtle shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
+                    className="bg-surface-container-lowest rounded-xl p-5 border border-border-subtle elevation-1 flex flex-col justify-between gap-4"
                   >
-                    <div>
-                      {/* Top status bar */}
-                      <div className="flex items-center justify-between gap-2 mb-3">
-                        <div className="flex items-center gap-2">
-                          {getStatusBadge(req.status)}
-                          <span className="text-[11px] font-semibold text-text-tertiary">
-                            {getUrgencyText(req.urgency)}
-                          </span>
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-base font-bold text-text-primary">
+                            {formatServiceName(req.service, lang)}
+                          </h3>
+                          <div className="flex items-center gap-1 text-text-secondary text-sm mt-1">
+                            <span className="material-symbols-outlined text-[16px] text-secondary">
+                              location_on
+                            </span>
+                            <span>
+                              {formatCommuneName(req.commune, lang)}
+                              {req.addressNotes ? ` • ${req.addressNotes}` : ''}
+                            </span>
+                          </div>
                         </div>
-                        <span className="text-[11px] text-text-tertiary font-mono">
-                          {new Date(req.createdAt).toLocaleDateString(
-                            lang === 'ar' ? 'ar-DZ' : lang === 'fr' ? 'fr-DZ' : 'en-US',
-                            { month: 'short', day: 'numeric' },
-                          )}
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
+                            req.urgency === 'EMERGENCY'
+                              ? 'bg-amber-bg text-on-tertiary-fixed-variant'
+                              : 'bg-surface-subtle text-on-surface-variant'
+                          }`}
+                        >
+                          {formatUrgency(req.urgency, lang)}
                         </span>
                       </div>
 
-                      {/* Service Title */}
-                      <h3 className="text-base font-bold text-primary">
-                        {formatServiceName(req.service, lang)}
-                      </h3>
-
-                      {/* Commune & Wilaya */}
-                      <div className="flex items-center gap-1.5 text-xs text-text-secondary mt-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-secondary shrink-0" />
-                        <span>
-                          {formatCommuneName(req.commune, lang)}
-                          {req.addressNotes ? ` • ${req.addressNotes}` : ''}
+                      <div className="flex items-center gap-2.5 pt-1">
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                            acceptedQuote
+                              ? 'bg-primary-fixed text-on-primary-fixed-variant'
+                              : 'bg-secondary-container text-on-secondary-container'
+                          }`}
+                        >
+                          {formatStatus(req.status, lang)}
+                        </span>
+                        <span className="text-xs font-semibold text-primary-container">
+                          {acceptedQuote
+                            ? t.chosenQuote
+                            : quotesCount > 0
+                            ? `${quotesCount} ${lang === 'ar' ? 'عروض أسعار' : lang === 'fr' ? 'devis' : 'quotes'}`
+                            : t.waitingForQuotes}
                         </span>
                       </div>
-
-                      {/* Quotes Summary Pill */}
-                      <div className="mt-4 p-3 rounded-2xl bg-surface-warm border border-border-subtle flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Coins className="w-4 h-4 text-secondary shrink-0" />
-                          <span className="text-xs font-bold text-primary">
-                            {quotesCount > 0
-                              ? `${quotesCount} ${
-                                  lang === 'ar'
-                                    ? 'عروض أسعار'
-                                    : lang === 'fr'
-                                    ? 'devis reçus'
-                                    : 'quotes received'
-                                }`
-                              : t.waitingForQuotes}
-                          </span>
-                        </div>
-                        {acceptedQuote && (
-                          <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                            {t.chosenQuote}
-                          </span>
-                        )}
-                      </div>
                     </div>
 
-                    {/* Action link */}
-                    <div className="mt-5 pt-3 border-t border-border-subtle flex items-center justify-between">
-                      <Link
-                        href={`/${lang}/request/track/${req.id}`}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:text-secondary transition-colors"
-                      >
-                        <span>{t.viewQuotesAndTrack}</span>
-                        <Arrow className="w-3.5 h-3.5" />
-                      </Link>
-
-                      <span className="text-[10px] text-text-tertiary font-mono">
-                        #{req.id.slice(0, 8)}
-                      </span>
-                    </div>
-                  </div>
+                    <Link
+                      href={`/${lang}/request/track/${req.id}`}
+                      className={`w-full min-h-[44px] rounded-lg font-semibold text-sm flex items-center justify-center transition-all ${
+                        acceptedQuote
+                          ? 'border-[1.5px] border-primary-container text-primary-container hover:bg-surface-tint-teal'
+                          : 'bg-primary-container text-on-primary hover:bg-brand-emerald'
+                      }`}
+                    >
+                      {acceptedQuote
+                        ? lang === 'ar' ? 'متابعة التصليح' : t.viewQuotesAndTrack
+                        : quotesCount > 0
+                        ? lang === 'ar' ? 'عرض العروض' : t.viewQuotesAndTrack
+                        : t.viewQuotesAndTrack}
+                    </Link>
+                  </article>
                 );
               })}
             </div>
           )}
-        </div>
+        </section>
+
+        {/* Completed Requests */}
+        {completedRequests.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-text-secondary">
+              {lang === 'ar' ? 'الطلبات المكتملة' : lang === 'fr' ? 'Demandes terminées' : 'Completed Requests'}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {completedRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="bg-surface-container-low rounded-xl px-4 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="bg-surface-container-highest text-on-surface-variant px-2 py-0.5 rounded-md text-xs font-semibold">
+                        {formatStatus(req.status, lang)}
+                      </span>
+                      <span className="text-sm font-bold text-text-primary">
+                        {formatServiceName(req.service, lang)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-text-secondary mt-0.5">
+                      {formatCommuneName(req.commune, lang)}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/${lang}/request/track/${req.id}`}
+                    className="min-h-[40px] px-3 text-secondary text-xs font-semibold hover:underline flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <span>{lang === 'ar' ? 'التفاصيل' : lang === 'fr' ? 'Détails' : 'Details'}</span>
+                    <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
+
+      <MobileBottomNav lang={lang} activeTab="home" />
     </div>
   );
 }
 
-// --- PUBLIC MARKETING LANDING PAGE (Rendered ONLY when NOT logged in) ---
+// --- PUBLIC MARKETING LANDING PAGE (Stitch Desktop 01 + Mobile 02) ---
 function PublicLandingPage({ lang }: { lang: Language }) {
-  const t = translations[lang] || translations.fr;
   const router = useRouter();
-
   const [communes, setCommunes] = useState<any[]>([]);
   const [selectedCommune, setSelectedCommune] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'hvac' | 'plumbing' | 'electrical' | 'appliance'>('hvac');
+  const [activeWilayaName, setActiveWilayaName] = useState<string>(
+    lang === 'ar' ? 'ولاية بسكرة' : lang === 'fr' ? 'Wilaya de Biskra' : 'Biskra Wilaya'
+  );
+  const [problemText, setProblemText] = useState<string>('');
 
   useEffect(() => {
-    fetchWilayas(true).then((wList) => {
-      const activeCode = (Array.isArray(wList) && wList.length > 0) ? wList[0].code : 7;
-      fetchCommunes(activeCode).then((data) => {
-        if (Array.isArray(data)) {
-          setCommunes(data);
-          if (data.length > 0) {
-            setSelectedCommune(data[0].id);
-          }
+    fetchWilayas(true)
+      .then((wList) => {
+        const firstWilaya = Array.isArray(wList) && wList.length > 0 ? wList[0] : null;
+        if (firstWilaya) {
+          setActiveWilayaName(formatWilayaName(firstWilaya, lang));
         }
-      });
-    }).catch(() => {
-      fetchCommunes(7).then((data) => {
-        if (Array.isArray(data)) {
+        const activeCode = firstWilaya ? firstWilaya.code : 7;
+        return fetchCommunes(activeCode);
+      })
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
           setCommunes(data);
-          if (data.length > 0) {
-            setSelectedCommune(data[0].id);
-          }
+          setSelectedCommune(String(data[0].id));
         }
+      })
+      .catch(() => {
+        fetchCommunes(7).then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setCommunes(data);
+            setSelectedCommune(String(data[0].id));
+          }
+        });
       });
-    });
-  }, []);
+  }, [lang]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const query = searchQuery.toLowerCase();
-    let targetSlug = 'reparation-climatiseur';
-    if (query.includes('ماء') || query.includes('سباك') || query.includes('plomb') || query.includes('fuite')) {
-      targetSlug = 'reparation-fuite-eau';
-    } else if (query.includes('كهرب') || query.includes('تريسيتي') || query.includes('electr')) {
-      targetSlug = 'panne-electrique-urgence';
-    } else if (query.includes('غسال') || query.includes('ثلاج') || query.includes('machine') || query.includes('frigo')) {
-      targetSlug = 'depannage-machine-a-laver';
+  const routeToRequestWizard = (slugOverride?: string) => {
+    const query = problemText.toLowerCase();
+    let targetSlug = slugOverride || 'reparation-climatiseur';
+    if (!slugOverride) {
+      if (query.includes('ماء') || query.includes('ترصيص') || query.includes('سباك') || query.includes('سخان') || query.includes('plomb') || query.includes('fuite')) {
+        targetSlug = 'reparation-fuite-eau';
+      } else if (query.includes('كهرب') || query.includes('تريسيتي') || query.includes('electr')) {
+        targetSlug = 'panne-electrique-urgence';
+      } else if (query.includes('غسال') || query.includes('ثلاج') || query.includes('أجهزة') || query.includes('machine') || query.includes('frigo')) {
+        targetSlug = 'depannage-machine-a-laver';
+      }
     }
-    const communeQuery = selectedCommune ? `?communeId=${selectedCommune}` : '';
-    router.push(`/${lang}/request/${targetSlug}${communeQuery}`);
+    const params = new URLSearchParams();
+    if (selectedCommune) params.set('communeId', selectedCommune);
+    if (problemText.trim()) params.set('problem', problemText.trim());
+    const qs = params.toString();
+    router.push(`/${lang}/request/${targetSlug}${qs ? `?${qs}` : ''}`);
   };
 
-  const servicesData = {
-    hvac: [
-      {
-        slug: 'reparation-climatiseur',
-        title:
-          lang === 'ar'
-            ? 'تصليح وشحن غاز المكيفات'
-            : lang === 'fr'
-            ? 'Réparation & Recharge Gaz Clim'
-            : 'AC Repair & Gas Refill',
-        price: '1,500 DZD',
-        image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'installation-climatiseur',
-        title:
-          lang === 'ar'
-            ? 'تركيب مكيف سبليت جديد'
-            : lang === 'fr'
-            ? 'Installation Climatiseur Split'
-            : 'Split AC Installation',
-        price: '4,000 DZD',
-        image: 'https://images.unsplash.com/photo-1581094288338-2314dddb7ece?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'nettoyage-unite-interieure',
-        title:
-          lang === 'ar'
-            ? 'غسيل وتعقيم فلاتر التكييف'
-            : lang === 'fr'
-            ? 'Nettoyage & Désinfection Unité'
-            : 'AC Deep Cleaning & Filters',
-        price: '2,000 DZD',
-        image: 'https://images.unsplash.com/photo-1585338107529-13afc5f02586?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'maintenance-chambre-froide',
-        title:
-          lang === 'ar'
-            ? 'صيانة غرف التبريد التجاري'
-            : lang === 'fr'
-            ? 'Maintenance Chambres Froides'
-            : 'Commercial Cold Room Repair',
-        price: '6,000 DZD',
-        image: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=80',
-      },
-    ],
-    plumbing: [
-      {
-        slug: 'reparation-fuite-eau',
-        title:
-          lang === 'ar'
-            ? 'إصلاح تسربات المياه العاجلة'
-            : lang === 'fr'
-            ? 'Réparation Fuite d’Eau Urgente'
-            : 'Emergency Water Leak Repair',
-        price: '2,000 DZD',
-        image: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'debouchement-canalisation',
-        title:
-          lang === 'ar'
-            ? 'تسليك المجاري والبالوعات'
-            : lang === 'fr'
-            ? 'Débouchage Canalisations'
-            : 'Drain & Pipe Unclogging',
-        price: '3,000 DZD',
-        image: 'https://images.unsplash.com/photo-1542013936693-884638332954?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'installation-chauffe-bain',
-        title:
-          lang === 'ar'
-            ? 'تركيب وصيانة سخانات الماء'
-            : lang === 'fr'
-            ? 'Installation Chauffe-Eau'
-            : 'Water Heater Installation & Repair',
-        price: '2,500 DZD',
-        image: 'https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'remplacement-robinetterie',
-        title:
-          lang === 'ar'
-            ? 'تغيير خلاطات ومحابس المياه'
-            : lang === 'fr'
-            ? 'Changement Robinetterie'
-            : 'Faucet & Valve Replacement',
-        price: '1,500 DZD',
-        image: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=80',
-      },
-    ],
-    electrical: [
-      {
-        slug: 'panne-electrique-urgence',
-        title:
-          lang === 'ar'
-            ? 'تشخيص الشورت وانقطاع الكهرباء'
-            : lang === 'fr'
-            ? 'Dépannage Court-Circuit'
-            : 'Power Outage & Short Circuit Repair',
-        price: '2,000 DZD',
-        image: 'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'installation-tableau-electrique',
-        title:
-          lang === 'ar'
-            ? 'تركيب وتجديد طابلو الكهرباء'
-            : lang === 'fr'
-            ? 'Rénovation Tableau Électrique'
-            : 'Electrical Panel Installation',
-        price: '5,000 DZD',
-        image: 'https://images.unsplash.com/photo-1498084393753-b411b2d26b34?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'cablage-prises-interrupteurs',
-        title:
-          lang === 'ar'
-            ? 'تركيب المآخذ والإنارة المودرن'
-            : lang === 'fr'
-            ? 'Prises & Éclairage LED'
-            : 'Outlets & Modern LED Lighting',
-        price: '1,500 DZD',
-        image: 'https://images.unsplash.com/photo-1565814636199-ae8133055c1c?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'installation-disjoncteur-differentiel',
-        title:
-          lang === 'ar'
-            ? 'حماية الأجهزة من الصواعق'
-            : lang === 'fr'
-            ? 'Protection Surtension & Terre'
-            : 'Surge Protection & Grounding',
-        price: '3,000 DZD',
-        image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80',
-      },
-    ],
-    appliance: [
-      {
-        slug: 'depannage-machine-a-laver',
-        title:
-          lang === 'ar'
-            ? 'تصليح غسالات الملابس الأوتوماتيكية'
-            : lang === 'fr'
-            ? 'Réparation Machine à Laver'
-            : 'Automatic Washing Machine Repair',
-        price: '2,500 DZD',
-        image: 'https://images.unsplash.com/photo-1626806787461-102c1bfaaea1?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'reparation-refrigerateur',
-        title:
-          lang === 'ar'
-            ? 'تصليح الثلاجات ومجمدات NoFrost'
-            : lang === 'fr'
-            ? 'Dépannage Réfrigérateur & Congélateur'
-            : 'Refrigerator & Freezer Repair',
-        price: '3,000 DZD',
-        image: 'https://images.unsplash.com/photo-1584992236310-6edddc08acff?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'reparation-four-micro-ondes',
-        title:
-          lang === 'ar'
-            ? 'صيانة الأفران الكهربائية والميكروويف'
-            : lang === 'fr'
-            ? 'Réparation Four & Micro-ondes'
-            : 'Oven & Microwave Repair',
-        price: '2,000 DZD',
-        image: 'https://images.unsplash.com/photo-1574269909862-7e1d70bb8078?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        slug: 'reparation-lave-vaisselle',
-        title:
-          lang === 'ar'
-            ? 'تصليح غسالات الأواني المنزلية'
-            : lang === 'fr'
-            ? 'Réparation Lave-Vaisselle'
-            : 'Dishwasher Repair',
-        price: '3,000 DZD',
-        image: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=80',
-      },
-    ],
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    routeToRequestWizard();
   };
 
-  const Arrow = ArrowRight;
+  const shortcuts = [
+    {
+      slug: 'reparation-fuite-eau',
+      icon: 'plumbing',
+      title: lang === 'ar' ? 'الترصيص والتدفئة' : lang === 'fr' ? 'Plomberie & Chauffage' : 'Plumbing & Heating',
+    },
+    {
+      slug: 'panne-electrique-urgence',
+      icon: 'bolt',
+      title: lang === 'ar' ? 'الكهرباء المنزلية' : lang === 'fr' ? 'Électricité Générale' : 'Electrical Systems',
+    },
+    {
+      slug: 'reparation-climatiseur',
+      icon: 'ac_unit',
+      title: lang === 'ar' ? 'التكييف والتبريد' : lang === 'fr' ? 'Climatisation & Froid' : 'HVAC & Cooling',
+    },
+    {
+      slug: 'depannage-machine-a-laver',
+      icon: 'kitchen',
+      title: lang === 'ar' ? 'تصليح الأجهزة الكهرومنزلية' : lang === 'fr' ? 'Dépannage Électroménager' : 'Appliance Repair',
+    },
+  ];
 
   return (
-    <div className="w-full flex flex-col">
+    <div className="flex-1 flex flex-col bg-surfaceLight pb-24 md:pb-0">
       {/* 1. HERO SECTION */}
-      <section className="relative w-full overflow-hidden pt-12 pb-24 md:pb-32 bg-forest-dark text-white">
-        <div
-          className="absolute inset-0 bg-cover bg-center opacity-35"
-          style={{
-            backgroundImage:
-              "url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1920&q=80')",
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-forest-dark/95 via-forest-dark/85 to-forest-dark/60" />
+      <section className="bg-white border-b border-sandBorder">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10 lg:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            {/* Start Side: Headline + Immediate Task Form */}
+            <div className="lg:col-span-7 flex flex-col items-start">
+              <div className="flex items-start justify-between w-full gap-3">
+                <div>
+                  <div className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sandLight border border-sandBorder text-xs font-semibold text-tealPalm mb-5">
+                    <span className="w-2 h-2 rounded-full bg-amberTrust" />
+                    <span>
+                      {lang === 'ar'
+                        ? `خدمة محلية في ${activeWilayaName}`
+                        : lang === 'fr'
+                        ? `Service local — ${activeWilayaName}`
+                        : `Local service in ${activeWilayaName}`}
+                    </span>
+                  </div>
 
-        <div className="relative max-w-[1280px] mx-auto px-4 md:px-6 flex flex-col items-start z-10">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md text-secondary-fixed text-xs font-semibold mb-6 border border-white/10">
-            <Shield className="w-4 h-4 text-secondary-fixed" />
-            <span>{t.heroBadge}</span>
-          </div>
+                  <h1 className="text-[28px] sm:text-4xl lg:text-5xl font-bold text-inkPrimary leading-snug sm:leading-tight tracking-tight max-w-2xl">
+                    {lang === 'ar'
+                      ? 'الدار تحتاج تصليح؟ نلقاولك حرفي ثقة قريب ليك.'
+                      : lang === 'fr'
+                      ? 'Un souci à la maison ? Trouvez un artisan fiable près de chez vous.'
+                      : 'Home repair needed? Find a trusted local pro near you.'}
+                  </h1>
 
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-white max-w-3xl leading-tight tracking-tight">
-            {t.heroTitle}
-          </h1>
-          <p className="mt-4 text-base sm:text-xl text-surface-subtle max-w-2xl leading-relaxed">
-            {t.heroSubtitle}
-          </p>
+                  <p className="mt-3 sm:mt-4 text-base sm:text-lg text-inkSecondary max-w-xl leading-relaxed">
+                    {lang === 'ar'
+                      ? `قارن عروض الأسعار من حرفيين محليين موثقين في ${activeWilayaName}.`
+                      : lang === 'fr'
+                      ? `Comparez jusqu'à 3 devis d'artisans vérifiés dans ${activeWilayaName}.`
+                      : `Compare transparent quotes from verified local artisans in ${activeWilayaName}.`}
+                  </p>
+                </div>
 
-          <div className="w-full max-w-3xl mt-8">
-            <form
-              onSubmit={handleSearchSubmit}
-              className="bg-white text-text-primary rounded-3xl md:rounded-full shadow-[0_16px_36px_-6px_rgba(7,38,46,0.35)] p-2 md:p-2.5 flex flex-col md:flex-row items-center gap-2"
-            >
-              <div className="flex items-center gap-3 px-4 w-full md:w-7/12 py-2">
-                <Search className="w-5 h-5 text-text-tertiary shrink-0" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t.searchPlaceholder}
-                  className="w-full bg-transparent text-sm md:text-base font-medium placeholder:text-text-tertiary focus:outline-none"
-                />
+                {/* Mobile compact Biskra Map Pin Motif */}
+                <div aria-hidden="true" className="md:hidden shrink-0 pt-1">
+                  <svg fill="none" height="56" viewBox="0 0 56 56" width="56" xmlns="http://www.w3.org/2000/svg">
+                    <rect fill="#F0F7F6" height="52" rx="14" stroke="#c1c8cb" strokeWidth="1" width="52" x="2" y="2" />
+                    <path d="M14 40C18 34 22 36 27 30C31 25 36 27 42 19" stroke="#0c6b59" strokeDasharray="3 3" strokeLinecap="round" strokeWidth="1.75" />
+                    <circle cx="14" cy="40" fill="#0b3b48" r="3" />
+                    <path d="M42 11C38.6863 11 36 13.6863 36 17C36 21.5 42 27 42 27C42 27 48 21.5 48 17C48 13.6863 45.3137 11 42 11Z" fill="#0b3b48" />
+                    <circle cx="42" cy="17" fill="#F59E0B" r="2.2" />
+                  </svg>
+                </div>
               </div>
 
-              <div className="hidden md:block w-px h-8 bg-border-subtle" />
-
-              <div className="flex items-center gap-2 px-4 w-full md:w-4/12 py-2">
-                <MapPin className="w-5 h-5 text-secondary shrink-0" />
-                <select
-                  value={selectedCommune}
-                  onChange={(e) => setSelectedCommune(e.target.value)}
-                  className="w-full bg-transparent text-sm md:text-base font-medium text-text-primary focus:outline-none cursor-pointer"
-                >
-                  <option value="">{t.selectCommune}</option>
-                  {communes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {formatCommuneName(c, lang)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full md:w-auto px-7 py-3.5 rounded-full bg-primary-container hover:bg-brand-emerald text-white font-bold text-sm md:text-base transition-all flex items-center justify-center gap-2 whitespace-nowrap shadow-md shrink-0 cursor-pointer"
+              {/* Prominent, Immediate Task Form */}
+              <form
+                id="request-form"
+                onSubmit={handleFormSubmit}
+                className="w-full max-w-2xl mt-6 sm:mt-7 bg-sandLight p-3.5 sm:p-4 rounded-2xl border border-sandBorder shadow-sm"
               >
-                <span>{t.findProBtn}</span>
-                <Arrow className="w-4 h-4" />
-              </button>
-            </form>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  {/* Problem Input */}
+                  <div className="sm:col-span-7">
+                    <label className="sr-only" htmlFor="problem-input">
+                      {lang === 'ar' ? 'أوصف المشكل أو الخدمة المطلوبة' : 'Describe your problem'}
+                    </label>
+                    <input
+                      id="problem-input"
+                      type="text"
+                      value={problemText}
+                      onChange={(e) => setProblemText(e.target.value)}
+                      placeholder={
+                        lang === 'ar'
+                          ? 'مثال: تسرب مياه، عطب كهربائي، تصليح مكيف...'
+                          : lang === 'fr'
+                          ? 'Ex: fuite d’eau, panne électrique, clim...'
+                          : 'e.g. water leak, electrical fault, AC repair...'
+                      }
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-sandBorder text-sm sm:text-base text-inkPrimary placeholder:text-inkMuted focus:border-tealPalm focus:ring-1 focus:ring-tealPalm outline-none"
+                    />
+                  </div>
 
-            <div className="flex items-center gap-2 mt-4 px-2 text-surface-subtle text-xs font-medium">
-              <PhoneOff className="w-4 h-4 text-secondary-fixed shrink-0" />
-              <span>{t.clientPhoneMasked}</span>
-            </div>
-          </div>
+                  {/* Commune Selector */}
+                  <div className="sm:col-span-5">
+                    <label className="sr-only" htmlFor="commune-select">
+                      {lang === 'ar' ? 'اختر البلدية' : 'Select Commune'}
+                    </label>
+                    <select
+                      id="commune-select"
+                      value={selectedCommune}
+                      onChange={(e) => setSelectedCommune(e.target.value)}
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-sandBorder text-sm sm:text-base text-inkPrimary focus:border-tealPalm focus:ring-1 focus:ring-tealPalm cursor-pointer outline-none"
+                    >
+                      {communes.length === 0 ? (
+                        <option value="">
+                          {lang === 'ar' ? 'اختر البلدية' : lang === 'fr' ? 'Commune' : 'Commune'}
+                        </option>
+                      ) : (
+                        communes.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {formatCommuneName(c, lang)}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
 
-          <div className="grid grid-cols-3 gap-4 md:gap-12 mt-12 pt-8 border-t border-white/15 max-w-2xl w-full">
-            <div>
-              <div className="flex items-center gap-1.5 text-white">
-                <span className="text-2xl md:text-3xl font-black">{t.statsRating}</span>
-                <Star className="w-5 h-5 text-amber-star fill-amber-star" />
+                  {/* Primary CTA */}
+                  <div className="sm:col-span-12">
+                    <button
+                      type="submit"
+                      className="w-full min-h-[48px] px-6 py-3 rounded-xl bg-tealPalm text-white text-base font-semibold hover:bg-tealPalmHover transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer active:scale-[0.99]"
+                    >
+                      <span>
+                        {lang === 'ar'
+                          ? 'اطلب عروض الأسعار'
+                          : lang === 'fr'
+                          ? 'Demander des devis gratuits'
+                          : 'Request Free Quotes'}
+                      </span>
+                      <span className="material-symbols-outlined text-[20px]">
+                        {lang === 'ar' ? 'arrow_back' : 'arrow_forward'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {/* Explicit Privacy Reassurance */}
+              <div className="mt-3.5 flex items-center gap-2 text-sm text-inkSecondary">
+                <span className="material-symbols-outlined text-[17px] text-tealPalm shrink-0">lock</span>
+                <span>
+                  {lang === 'ar'
+                    ? 'رقمك يبقى مخفي حتى تقبل عرض'
+                    : lang === 'fr'
+                    ? 'Votre numéro reste masqué jusqu’à l’acceptation d’un devis'
+                    : 'Your phone number stays hidden until you accept a quote'}
+                </span>
               </div>
-              <p className="text-xs text-surface-subtle/80 mt-1">{t.statsRatingSub}</p>
             </div>
-            <div>
-              <p className="text-2xl md:text-3xl font-black text-white">{t.statsPros}</p>
-              <p className="text-xs text-surface-subtle/80 mt-1">{t.statsProsSub}</p>
-            </div>
-            <div>
-              <p className="text-2xl md:text-3xl font-black text-secondary-fixed">{t.statsJobs}</p>
-              <p className="text-xs text-surface-subtle/80 mt-1">{t.statsJobsSub}</p>
+
+            {/* Opposite Side (Desktop): Restrained Inline SVG Local Neighborhood Illustration */}
+            <div className="hidden lg:block lg:col-span-5">
+              <div className="relative rounded-2xl bg-sandLight border border-sandBorder p-6 overflow-hidden">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs font-semibold text-inkSecondary">
+                    {lang === 'ar'
+                      ? `خريطة الحرفيين القريبين — ${activeWilayaName}`
+                      : `Artisans à proximité — ${activeWilayaName}`}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-tealPalm">
+                    <span className="w-2 h-2 rounded-full bg-tealPalm animate-pulse" />
+                    <span>{lang === 'ar' ? 'متوفرون الآن' : lang === 'fr' ? 'Disponibles' : 'Available now'}</span>
+                  </span>
+                </div>
+
+                <svg
+                  aria-label={lang === 'ar' ? 'رسم توضيحي لمواقع الحرفيين القريبين' : 'Nearby artisans map'}
+                  className="w-full h-auto rounded-xl bg-[#faf9f5] border border-sandBorder"
+                  role="img"
+                  viewBox="0 0 440 320"
+                >
+                  <path d="M0 260 Q110 240 220 265 T440 250 L440 320 L0 320 Z" fill="#eae8e3" opacity="0.65" />
+                  <path d="M20 70 L420 70 M20 155 L420 155 M20 230 L420 230" stroke="#e2dfd7" strokeLinecap="round" strokeWidth="6" />
+                  <path d="M95 15 L95 305 M220 15 L220 305 M340 15 L340 305" stroke="#e2dfd7" strokeLinecap="round" strokeWidth="6" />
+                  <path d="M40 290 L380 35" stroke="#d9d5cb" strokeDasharray="6 6" strokeWidth="4" />
+                  <g opacity="0.35" transform="translate(365, 215)">
+                    <path d="M18 45 L18 15" stroke="#0b3b48" strokeLinecap="round" strokeWidth="3" />
+                    <path d="M18 15 C10 8 4 12 2 18 M18 15 C26 8 32 12 34 18 M18 15 C12 4 18 0 22 4" fill="none" stroke="#0b3b48" strokeLinecap="round" strokeWidth="2" />
+                  </g>
+                  <g transform="translate(95, 70)">
+                    <circle cx="0" cy="0" fill="#ffffff" r="16" stroke="#0b3b48" strokeWidth="2" />
+                    <path d="M-4 4 L4 -4 M2 -6 L6 -2" stroke="#0b3b48" strokeLinecap="round" strokeWidth="2" />
+                  </g>
+                  <g transform="translate(340, 155)">
+                    <circle cx="0" cy="0" fill="#ffffff" r="16" stroke="#0b3b48" strokeWidth="2" />
+                    <path d="M1 -6 L-4 1 H1 L-1 6 L4 -1 H-1 Z" fill="#d97706" />
+                  </g>
+                  <g transform="translate(95, 230)">
+                    <circle cx="0" cy="0" fill="#ffffff" r="16" stroke="#0b3b48" strokeWidth="2" />
+                    <circle cx="0" cy="0" fill="none" r="4" stroke="#0b3b48" strokeWidth="2" />
+                  </g>
+                  <g transform="translate(220, 155)">
+                    <circle cx="0" cy="0" fill="#0b3b48" opacity="0.12" r="28" />
+                    <circle cx="0" cy="0" fill="#0b3b48" r="12" />
+                    <circle cx="0" cy="0" fill="#ffffff" r="4" />
+                  </g>
+                </svg>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. POPULAR SERVICE CATEGORIES */}
-      <section className="w-full max-w-[1280px] mx-auto px-4 md:px-6 pt-16 pb-12">
-        <div className="flex flex-col items-center text-center mb-10">
-          <h2 className="text-2xl sm:text-4xl font-extrabold text-primary">
-            {t.categoriesTitle}{' '}
-            <span className="text-secondary underline decoration-secondary-container decoration-4 underline-offset-8">
-              {lang === 'ar' ? 'ولاية بسكرة' : 'Biskra'}
-            </span>
+      {/* 2. FOUR SERVICE SHORTCUTS */}
+      <section className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12 lg:py-16" id="services">
+        <div className="flex items-center justify-between mb-4 sm:mb-6">
+          <h2 className="text-lg sm:text-2xl font-bold text-inkPrimary">
+            {lang === 'ar'
+              ? 'الخدمات الأكثر طلباً'
+              : lang === 'fr'
+              ? 'Services les plus demandés'
+              : 'Most Requested Services'}
           </h2>
-          <p className="mt-3 text-text-secondary text-sm md:text-base max-w-xl">
-            {t.categoriesSubtitle}
-          </p>
         </div>
 
-        <div className="flex items-center justify-center border-b border-border-subtle pb-px">
-          <div className="flex items-center gap-4 sm:gap-8 overflow-x-auto no-scrollbar py-2 px-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('hvac')}
-              className={`flex items-center gap-2 pb-3 whitespace-nowrap text-sm sm:text-base font-bold transition-all border-b-2 ${
-                activeTab === 'hvac'
-                  ? 'text-secondary border-secondary'
-                  : 'text-text-secondary border-transparent hover:text-primary'
-              }`}
-            >
-              <Flame className="w-5 h-5" />
-              <span>{t.catHvac}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('plumbing')}
-              className={`flex items-center gap-2 pb-3 whitespace-nowrap text-sm sm:text-base font-bold transition-all border-b-2 ${
-                activeTab === 'plumbing'
-                  ? 'text-secondary border-secondary'
-                  : 'text-text-secondary border-transparent hover:text-primary'
-              }`}
-            >
-              <Droplets className="w-5 h-5" />
-              <span>{t.catPlumbing}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('electrical')}
-              className={`flex items-center gap-2 pb-3 whitespace-nowrap text-sm sm:text-base font-bold transition-all border-b-2 ${
-                activeTab === 'electrical'
-                  ? 'text-secondary border-secondary'
-                  : 'text-text-secondary border-transparent hover:text-primary'
-              }`}
-            >
-              <Zap className="w-5 h-5" />
-              <span>{t.catElectrical}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('appliance')}
-              className={`flex items-center gap-2 pb-3 whitespace-nowrap text-sm sm:text-base font-bold transition-all border-b-2 ${
-                activeTab === 'appliance'
-                  ? 'text-secondary border-secondary'
-                  : 'text-text-secondary border-transparent hover:text-primary'
-              }`}
-            >
-              <Tv className="w-5 h-5" />
-              <span>{t.catAppliance}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-8">
-          {servicesData[activeTab].map((s) => (
+        {/* Mobile snap-scroll strip / Desktop 4-col grid */}
+        <div className="flex md:grid md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 md:mx-0 md:px-0 snap-x">
+          {shortcuts.map((item) => (
             <Link
-              key={s.slug}
-              href={`/${lang}/request/${s.slug}${selectedCommune ? `?communeId=${selectedCommune}` : ''}`}
-              className="group relative rounded-2xl overflow-hidden aspect-[4/3] bg-surface-container shadow-sm hover:shadow-xl transition-all"
+              key={item.slug}
+              href={`/${lang}/request/${item.slug}${selectedCommune ? `?communeId=${selectedCommune}` : ''}`}
+              className="group snap-start shrink-0 md:shrink bg-white border border-sandBorder rounded-2xl p-4 sm:p-6 flex md:flex-col items-center md:items-start gap-3 sm:gap-4 hover:border-tealPalm transition-colors md:min-h-[120px]"
             >
-              <div
-                className="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-105"
-                style={{ backgroundImage: `url(${s.image})` }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-forest-dark/95 via-forest-dark/40 to-transparent" />
-              <div className="absolute bottom-0 left-0 right-0 p-5 flex flex-col justify-end text-white">
-                <span className="text-xs uppercase tracking-wider text-secondary-fixed mb-1 font-bold">
-                  {t.startingFrom} {s.price}
-                </span>
-                <h3 className="text-base sm:text-lg font-bold group-hover:text-secondary-fixed transition-colors">
-                  {s.title}
-                </h3>
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-sandLight text-tealPalm flex items-center justify-center group-hover:bg-tealPalm group-hover:text-white transition-colors shrink-0">
+                <span className="material-symbols-outlined text-[22px] sm:text-[24px]">{item.icon}</span>
               </div>
+              <span className="text-sm sm:text-lg font-semibold text-inkPrimary whitespace-nowrap md:whitespace-normal">
+                {item.title}
+              </span>
             </Link>
           ))}
         </div>
       </section>
 
-      {/* 3. PEACE OF MIND BENTO */}
-      <section className="w-full bg-surface-warm py-20 my-8 border-y border-border-subtle">
-        <div className="max-w-[1280px] mx-auto px-4 md:px-6">
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <span className="text-xs font-bold uppercase tracking-widest text-secondary">
-              {t.peaceOfMind}
-            </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold text-primary mt-2">
-              {t.whyEqdiliTitle}
+      {/* 3. THREE-STEP "كيفاش تخدم" SECTION */}
+      <section className="hidden md:block bg-sandLight border-y border-sandBorder py-14 lg:py-20" id="how-it-works">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
+          <div className="max-w-xl mb-10">
+            <h2 className="text-2xl sm:text-3xl font-bold text-inkPrimary">
+              {lang === 'ar' ? 'كيفاش تخدم' : lang === 'fr' ? 'Comment ça marche' : 'How it works'}
             </h2>
-            <p className="text-text-secondary text-sm md:text-base mt-3">
-              {t.whyEqdiliSub}
+            <p className="mt-2 text-base text-inkSecondary">
+              {lang === 'ar'
+                ? 'ثلاث خطوات بسيطة باش تلقى الحرفي المناسب في منطقتك.'
+                : lang === 'fr'
+                ? 'Trois étapes simples pour trouver le bon artisan près de chez vous.'
+                : 'Three simple steps to connect with the right verified artisan.'}
             </p>
           </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            <div className="lg:col-span-7 flex flex-col gap-5">
-              <div className="p-6 rounded-2xl bg-white shadow-sm border border-border-subtle hover:shadow-md transition-all">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-surface-tint-teal text-secondary flex items-center justify-center shrink-0">
-                    <Clock className="w-6 h-6 text-secondary" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-primary">{t.val1Title}</h3>
-                    <p className="text-text-secondary text-sm mt-1.5 leading-relaxed">
-                      {t.val1Desc}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-6 rounded-2xl bg-white shadow-sm border border-border-subtle hover:shadow-md transition-all">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-surface-tint-teal text-secondary flex items-center justify-center shrink-0">
-                    <Shield className="w-6 h-6 text-secondary" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-primary">{t.val2Title}</h3>
-                    <p className="text-text-secondary text-sm mt-1.5 leading-relaxed">
-                      {t.val2Desc}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-6 rounded-2xl bg-white shadow-sm border border-border-subtle hover:shadow-md transition-all">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-amber-bg text-amber-star flex items-center justify-center shrink-0">
-                    <Sparkles className="w-6 h-6 text-amber-star" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-primary">{t.val3Title}</h3>
-                    <p className="text-text-secondary text-sm mt-1.5 leading-relaxed">
-                      {t.val3Desc}
-                    </p>
-                  </div>
-                </div>
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+            <div className="bg-white rounded-2xl border border-sandBorder p-6 sm:p-7">
+              <div className="w-10 h-10 rounded-full bg-tealPalm text-white font-bold flex items-center justify-center mb-5">1</div>
+              <h3 className="text-lg font-bold text-inkPrimary">
+                {lang === 'ar' ? 'أوصف المشكل' : lang === 'fr' ? 'Décrivez la panne' : 'Describe the issue'}
+              </h3>
+              <p className="mt-2 text-sm sm:text-base text-inkSecondary leading-relaxed">
+                {lang === 'ar'
+                  ? 'مع إمكانية إرسال رسالة صوتية بالدارجة مدتها 30 ثانية'
+                  : lang === 'fr'
+                  ? 'Ajoutez des photos ou un mémo vocal de 30 secondes en Darija.'
+                  : 'With optional photos or a 30-second voice memo in Darija.'}
+              </p>
             </div>
 
-            <div className="lg:col-span-5 flex justify-center">
-              <div className="relative w-full max-w-[340px] rounded-[40px] p-3.5 bg-forest-dark shadow-[0_24px_60px_-12px_rgba(7,38,46,0.3)]">
-                <div className="w-full bg-white rounded-[32px] overflow-hidden pt-4 pb-6 px-5 flex flex-col text-text-primary">
-                  <div className="flex items-center justify-between text-text-tertiary mb-5">
-                    <span className="text-xs font-bold text-text-secondary">9:41</span>
-                    <div className="w-16 h-3 rounded-full bg-surface-subtle" />
-                    <span className="text-xs font-semibold text-secondary">
-                      {t.wilayaBiskraCode}
-                    </span>
-                  </div>
+            <div className="bg-white rounded-2xl border border-sandBorder p-6 sm:p-7">
+              <div className="w-10 h-10 rounded-full bg-tealPalm text-white font-bold flex items-center justify-center mb-5">2</div>
+              <h3 className="text-lg font-bold text-inkPrimary">
+                {lang === 'ar' ? 'قارن حتى 3 عروض أسعار موثقة' : lang === 'fr' ? 'Comparez jusqu’à 3 devis' : 'Compare up to 3 quotes'}
+              </h3>
+              <p className="mt-2 text-sm sm:text-base text-inkSecondary leading-relaxed">
+                {lang === 'ar'
+                  ? 'استقبل عروض واضحة من حرفيين قريبين ليك وقارن السعر والتقييمات.'
+                  : lang === 'fr'
+                  ? 'Recevez des devis clairs d’artisans locaux vérifiés et comparez les tarifs.'
+                  : 'Receive clear quotes from nearby vetted pros and compare pricing.'}
+              </p>
+            </div>
 
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-secondary text-white flex items-center justify-center text-xs font-bold">
-                        1
-                      </span>
-                      <span className="text-xs text-text-secondary font-semibold">
-                        {t.stepCount} 1 {t.of} 3
-                      </span>
-                    </div>
-
-                    <h4 className="text-base font-extrabold text-primary leading-tight">
-                      {lang === 'ar'
-                        ? 'واش هو المشكل في المكيف؟'
-                        : lang === 'fr'
-                        ? 'Quelle est la panne du climatiseur ?'
-                        : 'What is the issue with your AC?'}
-                    </h4>
-
-                    <div className="p-3 rounded-xl bg-surface-tint-teal border border-secondary-container flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-secondary">
-                          {lang === 'ar'
-                            ? 'المكيف ما يبردش / نقص غاز'
-                            : lang === 'fr'
-                            ? 'Ne refroidit pas / manque gaz'
-                            : 'Not cooling / low gas'}
-                        </p>
-                        <p className="text-[10px] text-text-secondary">
-                          {lang === 'ar'
-                            ? 'شائع جداً في الصيف'
-                            : lang === 'fr'
-                            ? 'Très fréquent en été'
-                            : 'Very common in summer'}
-                        </p>
-                      </div>
-                      <CheckCircle className="w-4 h-4 text-secondary" />
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-surface-subtle border border-border-subtle flex items-center justify-between">
-                      <p className="text-xs font-semibold text-text-primary">
-                        {lang === 'ar'
-                          ? 'يسيل الماء داخل الغرفة'
-                          : lang === 'fr'
-                          ? 'Fuite d’eau à l’intérieur'
-                          : 'Water leaking inside room'}
-                      </p>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-surface-subtle border border-border-subtle flex items-center justify-between">
-                      <p className="text-xs font-semibold text-text-primary">
-                        {lang === 'ar'
-                          ? 'صوت عالي أو ما يديماريش'
-                          : lang === 'fr'
-                          ? 'Bruit anormal / ne démarre pas'
-                          : 'Abnormal noise / will not start'}
-                      </p>
-                    </div>
-
-                    <Link
-                      href={`/${lang}/request/reparation-climatiseur`}
-                      className="w-full mt-3 py-2.5 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold text-center transition-all shadow-sm"
-                    >
-                      {lang === 'ar' ? 'جرّب الطلب الآن' : lang === 'fr' ? 'Faire une demande' : 'Try Request Now'}
-                    </Link>
-                  </div>
-                </div>
-              </div>
+            <div className="bg-white rounded-2xl border border-sandBorder p-6 sm:p-7">
+              <div className="w-10 h-10 rounded-full bg-tealPalm text-white font-bold flex items-center justify-center mb-5">3</div>
+              <h3 className="text-lg font-bold text-inkPrimary">
+                {lang === 'ar' ? 'اقبل العرض وتواصل مع الحرفي مباشرة' : lang === 'fr' ? 'Acceptez et appelez' : 'Accept & connect directly'}
+              </h3>
+              <p className="mt-2 text-sm sm:text-base text-inkSecondary leading-relaxed">
+                {lang === 'ar'
+                  ? 'بعد ما تختار العرض اللي يناسبك، يظهر رقم الهاتف وتتفقوا على الموعد.'
+                  : lang === 'fr'
+                  ? 'Une fois le devis accepté, le numéro est dévoilé pour convenir du rendez-vous.'
+                  : 'Only when you accept a quote is your phone number shared.'}
+              </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4. GEOGRAPHIC COMMUNE PILLS */}
-      <section className="w-full max-w-[1280px] mx-auto px-4 md:px-6 py-16">
-        <div className="text-center max-w-xl mx-auto mb-8">
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-primary">
-            {lang === 'ar'
-              ? 'حرفيون في كافة بلديات بسكرة'
-              : lang === 'fr'
-              ? 'Des pros dans toutes les communes de Biskra'
-              : 'Certified Artisans in All Biskra Communes'}
-          </h2>
-          <p className="text-text-secondary text-sm mt-2">
-            {lang === 'ar'
-              ? 'اختر بلديتك واطلب حرفي معتمد قريب من دارك فوراً'
-              : lang === 'fr'
-              ? 'Trouvez un artisan certifié à proximité de votre domicile'
-              : 'Select your commune and request a certified nearby artisan immediately'}
-          </p>
-        </div>
+      {/* 4. COMPACT TRUST STRIP */}
+      <section className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-10">
+        <div className="bg-white border border-sandBorder rounded-2xl p-5 sm:p-8 grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
+          <div className="flex items-center gap-4">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amberSoft text-amberTrust flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[22px]">verified_user</span>
+            </div>
+            <span className="text-sm sm:text-base font-semibold text-inkPrimary">
+              {lang === 'ar'
+                ? 'حرفيين موثقين بالبطاقة البيومترية'
+                : lang === 'fr'
+                ? 'Artisans vérifiés par pièce d’identité'
+                : 'KYC Biometric ID Verified Artisans'}
+            </span>
+          </div>
 
-        <div className="flex flex-wrap justify-center gap-2 max-w-4xl mx-auto">
-          {communes.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => {
-                setSelectedCommune(c.id);
-                router.push(`/${lang}/request/reparation-climatiseur?communeId=${c.id}`);
-              }}
-              className="px-4 py-2 rounded-full bg-surface-subtle hover:bg-primary-container hover:text-white border border-border-subtle text-xs font-bold text-text-primary transition-all cursor-pointer"
-            >
-              {formatCommuneName(c, lang)}
-            </button>
-          ))}
+          <div className="flex items-center gap-4">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-sandLight text-tealPalm flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[22px]">payments</span>
+            </div>
+            <span className="text-sm sm:text-base font-semibold text-inkPrimary">
+              {lang === 'ar'
+                ? 'بدون عمولة على الدفع نقداً'
+                : lang === 'fr'
+                ? '0% de commission sur le paiement cash'
+                : 'Zero commission on cash payments'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-sandLight text-tealPalm flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[22px]">lock</span>
+            </div>
+            <span className="text-sm sm:text-base font-semibold text-inkPrimary">
+              {lang === 'ar'
+                ? 'رقمك يظهر للحرفي غير بعد قبول العرض'
+                : lang === 'fr'
+                ? 'Numéro masqué jusqu’à l’acceptation'
+                : 'Phone hidden until quote acceptance'}
+            </span>
+          </div>
         </div>
       </section>
+
+      {/* 5. LOCAL PROOF BLOCK & ARTISAN CALLOUT */}
+      <section className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-10 pb-12 sm:pb-16" id="for-artisans">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Local Proof Block */}
+          <div className="hidden md:flex lg:col-span-6 bg-white border border-sandBorder rounded-2xl p-6 sm:p-8 flex-col justify-between">
+            <div>
+              <div aria-label="5 stars" className="flex items-center gap-1 text-amberTrust mb-4">
+                <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
+              </div>
+              <blockquote className="text-base sm:text-lg text-inkPrimary leading-relaxed font-medium">
+                {lang === 'ar'
+                  ? '"كان عندي تسرب ماء في الكوزينة في حي العالية، بعثت رسالة صوتية في اقضيلي، وفي أقل من ساعة وصلوني زوج عروض أسعار واضحين. اخترت الحرفي اللي قريب ليا وجا في وقتو."'
+                  : lang === 'fr'
+                  ? '"J’avais une fuite d’eau à El Alia, j’ai envoyé un mémo vocal sur Eqdili et en moins d’une heure j’ai reçu deux devis clairs. J’ai choisi le plombier le plus proche."'
+                  : '"I had a kitchen leak in El Alia, sent a voice note on Eqdili, and received two clear quotes within an hour."'}
+              </blockquote>
+            </div>
+            <div className="mt-6 pt-4 border-t border-sandBorder flex items-center justify-between text-sm text-inkSecondary">
+              <span className="font-semibold text-inkPrimary">
+                {lang === 'ar' ? 'عبد الرحمن م.' : 'Abderrahmane M.'}
+              </span>
+              <span>{lang === 'ar' ? 'حي العالية، بسكرة' : 'El Alia, Biskra'}</span>
+            </div>
+          </div>
+
+          {/* Artisan Callout */}
+          <div className="lg:col-span-6 bg-tealPalm text-white rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
+            <div>
+              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-xs font-semibold mb-4">
+                {lang === 'ar' ? 'للحرفيين في الولاية' : lang === 'fr' ? 'Pour les artisans' : 'For Local Pros'}
+              </span>
+              <h2 className="text-xl sm:text-2xl font-bold leading-snug">
+                {lang === 'ar'
+                  ? 'حرفي محترف؟ انضم لاقضيلي واستقبل طلبات قريبة ليك'
+                  : lang === 'fr'
+                  ? 'Artisan qualifié ? Rejoignez Eqdili et recevez des demandes locales'
+                  : 'Skilled artisan? Join Eqdili and receive verified local leads'}
+              </h2>
+              <p className="mt-3 text-sm sm:text-base text-white/85 leading-relaxed">
+                {lang === 'ar'
+                  ? 'سجّل حسابك مجاناً، وثّق بطاقتك، وابدأ في إرسال عروض الأسعار للزبائن في بلديتك.'
+                  : lang === 'fr'
+                  ? 'Inscrivez-vous gratuitement, vérifiez votre carte d’identité et envoyez des devis dans votre commune.'
+                  : 'Register free, verify your biometric ID, and send quotes in your commune.'}
+              </p>
+            </div>
+            <div className="mt-6">
+              <Link
+                href={`/${lang}/auth/register/pro`}
+                className="inline-flex items-center justify-center min-h-[44px] px-6 py-3 rounded-xl bg-white text-tealPalm font-semibold text-sm sm:text-base hover:bg-sandLight transition-colors"
+              >
+                {lang === 'ar' ? 'انضم كحرفي' : lang === 'fr' ? 'Devenir Artisan' : 'Join as a Pro'}
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <MobileBottomNav lang={lang} activeTab="home" />
     </div>
   );
 }
 
-// --- MAIN ROUTE COMPONENT ---
+// --- MAIN ROUTE CONTROLLER ---
 function MainHomeContent() {
-  const params = useParams();
   const router = useRouter();
+  const params = useParams();
+  const searchParams = useSearchParams();
   const rawLang = params?.lang as string;
   const lang: Language = resolveLanguage(rawLang);
+  const notice = searchParams?.get('notice');
 
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
-    const syncUser = () => {
-      const saved = localStorage.getItem('eqdili_user');
-      if (saved) {
-        try {
-          const u = JSON.parse(saved);
-          setCurrentUser(u);
-          if (u.role === 'PRO') {
-            router.replace(`/${lang}/pro`);
-            return;
-          } else if (u.role === 'ADMIN') {
-            router.replace(`/${lang}/admin`);
-            return;
-          }
-        } catch (e) {
-          setCurrentUser(null);
+    let cancelled = false;
+    const syncUser = async () => {
+      const token = localStorage.getItem('eqdili_token');
+      if (!token) {
+        if (localStorage.getItem('eqdili_user')) {
+          clearAuthSession(true);
         }
-      } else {
+        if (!cancelled) {
+          setCurrentUser(null);
+          setAuthChecked(true);
+        }
+        return;
+      }
+
+      try {
+        const verified = await fetchCurrentUser(token);
+        if (cancelled) return;
+        setAuthSession(token, verified, true);
+        setCurrentUser(verified);
+        if (verified.role === 'PRO') {
+          router.replace(`/${lang}/pro${notice ? `?notice=${encodeURIComponent(notice)}` : ''}`);
+          return;
+        } else if (verified.role === 'ADMIN') {
+          router.replace(`/${lang}/admin`);
+          return;
+        }
+      } catch {
+        if (cancelled) return;
+        clearAuthSession(true);
         setCurrentUser(null);
       }
-      setAuthChecked(true);
+      if (!cancelled) {
+        setAuthChecked(true);
+      }
     };
 
     syncUser();
@@ -985,13 +846,13 @@ function MainHomeContent() {
     window.addEventListener('storage', syncUser);
 
     return () => {
+      cancelled = true;
       window.removeEventListener('auth-change', syncUser);
       window.removeEventListener('storage', syncUser);
     };
-  }, [lang, router]);
+  }, [lang, notice, router]);
 
-  // While checking auth state
-  if (!authChecked) {
+  if (!authChecked || currentUser?.role === 'PRO' || currentUser?.role === 'ADMIN') {
     return (
       <div className="min-h-[50vh] flex items-center justify-center">
         <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin" />
@@ -999,21 +860,10 @@ function MainHomeContent() {
     );
   }
 
-  // If user is PRO or ADMIN, show loading while redirect happens
-  if (currentUser?.role === 'PRO' || currentUser?.role === 'ADMIN') {
-    return (
-      <div className="min-h-[50vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
-
-  // If user is logged in as CUSTOMER -> Render Customer Dashboard
   if (currentUser && currentUser.role === 'CUSTOMER') {
-    return <CustomerDashboard lang={lang} currentUser={currentUser} />;
+    return <CustomerDashboard lang={lang} currentUser={currentUser} notice={notice} />;
   }
 
-  // If NOT logged in -> Render Public Marketing Landing Page
   return <PublicLandingPage lang={lang} />;
 }
 

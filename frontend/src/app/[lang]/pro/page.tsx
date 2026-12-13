@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   translations,
   Language,
@@ -10,51 +10,47 @@ import {
   formatServiceName,
   formatCommuneName,
   formatUrgency,
-  formatQuestionTitle,
-  formatQuestionOption,
-  formatWilayaName,
 } from '@/lib/translations';
-import { fetchProLeads, submitQuote, fetchKycStatus, submitKyc, uploadFile, fetchProProfile, getFileUrl } from '@/lib/api';
 import {
-  Wrench,
-  Wallet,
-  MapPin,
-  Clock,
-  Mic,
-  ShieldCheck,
-  Send,
-  AlertCircle,
-  CheckCircle,
-  Coins,
-  MessageSquare,
-  Lock,
-  ChevronRight,
-  X,
-  Sliders,
-  FileCheck,
-  Upload,
-} from 'lucide-react';
+  fetchProLeads,
+  submitQuote,
+  fetchKycStatus,
+  submitKyc,
+  uploadFile,
+  fetchProProfile,
+  getFileUrl,
+} from '@/lib/api';
+import ProShell from '@/components/ProShell';
 
 function ProPortalContent() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const rawLang = params?.lang as string;
   const lang: Language = resolveLanguage(rawLang);
-  const t = translations[lang];
+  const t = translations[lang] || translations.ar;
+  const notice = searchParams?.get('notice');
 
   const [leads, setLeads] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [proProfile, setProProfile] = useState<any | null>(null);
   const [kycInfo, setKycInfo] = useState<any | null>(null);
 
-  // Quote Dialog State
+  // Filter states
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [communeFilter, setCommuneFilter] = useState<string>('all');
+
+  // Selected Lead + Quote Form State
   const [selectedLead, setSelectedLead] = useState<any | null>(null);
-  const [quotePrice, setQuotePrice] = useState<number>(2500);
-  const [quoteDuration, setQuoteDuration] = useState<string>('2 heures');
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [quotePrice, setQuotePrice] = useState<string>('2500');
+  const [quoteDuration, setQuoteDuration] = useState<string>(
+    lang === 'ar' ? 'اليوم، خلال ساعتين' : lang === 'fr' ? 'Aujourd’hui, sous 2h' : 'Today, within 2h'
+  );
   const [quoteNote, setQuoteNote] = useState<string>('');
+  const [confirmSpend, setConfirmSpend] = useState<boolean>(false);
   const [quoteSubmitting, setQuoteSubmitting] = useState(false);
   const [quoteSuccessMsg, setQuoteSuccessMsg] = useState<string | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
-  const quoteDialogRef = useRef<HTMLDialogElement>(null);
 
   // KYC Modal State
   const [kycDialogOpen, setKycDialogOpen] = useState(false);
@@ -65,18 +61,16 @@ function ProPortalContent() {
   const [kycSubmitting, setKycSubmitting] = useState(false);
   const [kycError, setKycError] = useState<string | null>(null);
   const [kycSuccessMsg, setKycSuccessMsg] = useState<string | null>(null);
-  const kycDialogRef = useRef<HTMLDialogElement>(null);
 
   const loadProfileAndKyc = () => {
     const token = localStorage.getItem('eqdili_token');
     if (token) {
       fetchProProfile(token)
         .then((data) => setProProfile(data))
-        .catch((err) => console.error(err));
-
+        .catch(() => {});
       fetchKycStatus(token)
         .then((data) => setKycInfo(data))
-        .catch((err) => console.error(err));
+        .catch(() => {});
     }
   };
 
@@ -87,9 +81,13 @@ function ProPortalContent() {
       .then((data) => {
         if (Array.isArray(data)) {
           setLeads(data);
+          if (data.length > 0 && !selectedLead) {
+            setSelectedLead(data[0]);
+            setQuotePrice(String(data[0].estimatedPrice || 2500));
+          }
         }
       })
-      .catch((err) => console.error(err))
+      .catch(() => {})
       .finally(() => setLoading(false));
   };
 
@@ -98,26 +96,18 @@ function ProPortalContent() {
     loadLeads();
   }, []);
 
-  const openQuoteModal = (lead: any) => {
+  const handleSelectLead = (lead: any, openMobile = false) => {
     setSelectedLead(lead);
     setQuoteError(null);
     setQuoteSuccessMsg(null);
-    setQuotePrice(lead.estimatedPrice || 2500);
-    if (quoteDialogRef.current && !quoteDialogRef.current.open) {
-      quoteDialogRef.current.showModal();
-    }
-  };
-
-  const closeQuoteModal = () => {
-    setSelectedLead(null);
-    if (quoteDialogRef.current && quoteDialogRef.current.open) {
-      quoteDialogRef.current.close();
-    }
+    setConfirmSpend(false);
+    setQuotePrice(String(lead.estimatedPrice || 2500));
+    if (openMobile) setMobileSheetOpen(true);
   };
 
   const handleQuoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedLead) return;
+    if (!selectedLead || !confirmSpend) return;
 
     setQuoteError(null);
     setQuoteSubmitting(true);
@@ -126,70 +116,61 @@ function ProPortalContent() {
       const token = localStorage.getItem('eqdili_token') || '';
       const payload = {
         requestId: selectedLead.id,
-        estimatedPriceMinDzd: Number(quotePrice),
-        message: quoteNote ? `${quoteNote} (Délai estimé: ${quoteDuration})` : `Disponible avec équipement complet. Délai: ${quoteDuration}.`,
+        estimatedPriceMinDzd: Number(quotePrice) || 2500,
+        message: quoteNote.trim()
+          ? `${quoteNote.trim()} (${quoteDuration})`
+          : `${quoteDuration}`,
       };
 
       await submitQuote(payload, token);
       setQuoteSuccessMsg(t.quoteSubmittedSuccess);
+      setConfirmSpend(false);
+      setQuoteNote('');
       loadLeads();
       loadProfileAndKyc();
       setTimeout(() => {
-        closeQuoteModal();
-      }, 1500);
+        setMobileSheetOpen(false);
+      }, 1400);
     } catch (err: any) {
-      setQuoteError(err.message || (lang === 'ar' ? 'خطأ في إرسال عرض السعر' : lang === 'fr' ? 'Erreur lors de l’envoi du devis' : 'Error sending quote'));
+      setQuoteError(
+        err.message ||
+          (lang === 'ar' ? 'خطأ في إرسال عرض السعر' : 'Error submitting quote')
+      );
     } finally {
       setQuoteSubmitting(false);
-    }
-  };
-
-  const openKycModal = () => {
-    setKycError(null);
-    setKycSuccessMsg(null);
-    setKycDialogOpen(true);
-    if (kycDialogRef.current && !kycDialogRef.current.open) {
-      kycDialogRef.current.showModal();
-    }
-  };
-
-  const closeKycModal = () => {
-    setKycDialogOpen(false);
-    if (kycDialogRef.current && kycDialogRef.current.open) {
-      kycDialogRef.current.close();
     }
   };
 
   const handleKycSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setKycError(null);
-
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
-      setKycError(lang === 'ar' ? 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.' : lang === 'fr' ? 'Session expirée, veuillez vous reconnecter.' : 'Session expired, please log in again.');
+      setKycError(lang === 'ar' ? 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.' : 'Session expired.');
       return;
     }
-
     if (!cniFrontFile || !cniBackFile) {
-      setKycError(lang === 'ar' ? 'يرجى رفع وجه وظهر بطاقة التعريف' : lang === 'fr' ? 'Veuillez téléverser le recto et le verso de la CNI' : 'Please upload front and back of your ID card');
+      setKycError(
+        lang === 'ar'
+          ? 'يرجى رفع وجه وظهر بطاقة التعريف'
+          : 'Please upload both front and back of your ID card'
+      );
       return;
     }
 
     setKycSubmitting(true);
     try {
-      // 1. Upload front & back CNI images
       const [frontRes, backRes] = await Promise.all([
         uploadFile(cniFrontFile, 'document'),
         uploadFile(cniBackFile, 'document'),
       ]);
 
-      let artisanCardUrl: string | undefined = undefined;
+      let artisanCardUrl: string | undefined;
       if (artisanCardFile) {
         const artisanRes = await uploadFile(artisanCardFile, 'document');
         artisanCardUrl = artisanRes.url;
       }
 
-      // 2. Submit KYC verification
       await submitKyc(
         {
           ninNumber: ninNumber.trim(),
@@ -197,580 +178,678 @@ function ProPortalContent() {
           idCardBackUrl: backRes.url,
           artisanCardUrl,
         },
-        token,
+        token
       );
 
       setKycSuccessMsg(
         lang === 'ar'
-          ? 'تم إرسال وثائق التوثيق بنجاح! سيتم مراجعتها من قبل الإدارة في أقرب وقت.'
-          : lang === 'fr'
-          ? 'Dossier KYC transmis avec succès ! Validation administrative sous peu.'
-          : 'KYC documents submitted successfully! Admin review in progress.',
+          ? 'تم إرسال وثائق التوثيق بنجاح! سيتم مراجعتها في أقرب وقت.'
+          : 'KYC documents submitted successfully!'
       );
       loadProfileAndKyc();
       setTimeout(() => {
-        closeKycModal();
-      }, 2000);
+        setKycDialogOpen(false);
+      }, 1600);
     } catch (err: any) {
-      setKycError(err.message || (lang === 'ar' ? 'خطأ في إرسال وثائق التوثيق' : lang === 'fr' ? 'Erreur lors de la soumission KYC' : 'Error submitting KYC documents'));
+      setKycError(err.message || 'Error submitting KYC');
     } finally {
       setKycSubmitting(false);
     }
   };
 
   const kycStatus = kycInfo?.kycStatus || proProfile?.kycStatus || 'UNSUBMITTED';
-  const walletCredits = proProfile?.walletBalanceCredits ?? 90;
-  const coverageRadius = proProfile?.coverageRadiusKm || 15;
-  const businessName = proProfile?.businessName || (lang === 'ar' ? 'الحرفي المحترف' : lang === 'fr' ? 'Artisan Professionnel' : 'Professional Artisan');
+  const walletCredits = proProfile?.walletBalanceCredits ?? 0;
+  const leadCost = 10;
+  const remainingCredits = Math.max(0, walletCredits - leadCost);
+  const insufficientCredits = walletCredits < leadCost;
+
+  // Unique categories & communes from leads
+  const uniqueCategories = Array.from(
+    new Map(
+      leads
+        .filter((l) => l.service?.slug)
+        .map((l) => [l.service.slug, formatServiceName(l.service, lang)])
+    ).entries()
+  );
+  const uniqueCommunes = Array.from(
+    new Map(
+      leads
+        .filter((l) => l.commune?.id)
+        .map((l) => [String(l.commune.id), formatCommuneName(l.commune, lang)])
+    ).entries()
+  );
+
+  const filteredLeads = leads.filter((lead) => {
+    const matchCat = categoryFilter === 'all' || lead.service?.slug === categoryFilter;
+    const matchCommune = communeFilter === 'all' || String(lead.commune?.id) === communeFilter;
+    return matchCat && matchCommune;
+  });
+
+  const arrivalChips = [
+    lang === 'ar' ? 'اليوم، خلال ساعتين' : lang === 'fr' ? 'Aujourd’hui, sous 2h' : 'Today, within 2h',
+    lang === 'ar' ? 'غداً صباحاً' : lang === 'fr' ? 'Demain matin' : 'Tomorrow morning',
+    lang === 'ar' ? 'مدة الإنجاز ~1 ساعة' : lang === 'fr' ? 'Durée ~1 heure' : 'Duration ~1 hr',
+  ];
+
+  const renderQuotePanelContent = () => {
+    if (!selectedLead) {
+      return (
+        <div className="bg-surface-container-lowest rounded-xl p-6 elevation-1 border border-border-subtle text-center space-y-2">
+          <span className="material-symbols-outlined text-[32px] text-text-tertiary">touch_app</span>
+          <p className="text-sm font-semibold text-primary">
+            {lang === 'ar' ? 'اختر طلباً من القائمة لتقديم عرضك' : 'Sélectionnez une demande pour envoyer un devis'}
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <form onSubmit={handleQuoteSubmit} className="space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
+          <h2 className="text-base font-bold text-primary">
+            {lang === 'ar' ? 'تأكيد إرسال العرض' : lang === 'fr' ? 'Envoyer votre devis' : 'Confirm Quote'}
+          </h2>
+          <span className="material-symbols-outlined text-[22px] text-secondary">verified_user</span>
+        </div>
+
+        {/* Selected Lead Summary */}
+        <div className="bg-surface-warm rounded-lg p-3 space-y-1">
+          <span className="text-[11px] font-semibold text-text-secondary">
+            {lang === 'ar' ? 'الطلب المحدد' : 'Demande sélectionnée'}
+          </span>
+          <p className="text-sm font-bold text-primary">
+            {formatServiceName(selectedLead.service, lang)}
+          </p>
+          <p className="text-xs text-text-secondary">
+            {formatCommuneName(selectedLead.commune, lang)}
+            {selectedLead.distanceKm !== undefined ? ` • ${Number(selectedLead.distanceKm).toFixed(1)} كم` : ''}
+          </p>
+        </div>
+
+        {/* Proposed Price (DZD) */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-bold text-primary" htmlFor="quote-price">
+            {t.quotePriceLabel}
+          </label>
+          <div className="relative flex items-center">
+            <input
+              id="quote-price"
+              type="number"
+              min={100}
+              required
+              value={quotePrice}
+              onChange={(e) => setQuotePrice(e.target.value)}
+              className="w-full min-h-[48px] bg-surface-container-lowest border border-border-strong rounded-xl px-4 pe-14 text-base font-bold text-primary outline-none focus:border-primary-container focus:ring-2 focus:ring-primary-container/15 ltr-override"
+            />
+            <span className="absolute end-4 text-xs font-bold text-text-secondary pointer-events-none">
+              {lang === 'ar' ? 'دج' : 'DZD'}
+            </span>
+          </div>
+          <p className="flex items-center gap-1 text-[11px] text-secondary">
+            <span className="material-symbols-outlined text-[14px]">verified</span>
+            <span>
+              {lang === 'ar'
+                ? 'السعر النهائي المتفق عليه بدون أي عمولة إضافية'
+                : '0% de commission sur le paiement en espèces'}
+            </span>
+          </p>
+        </div>
+
+        {/* Arrival / Duration Chips */}
+        <div className="space-y-2">
+          <label className="block text-xs font-bold text-primary">
+            {lang === 'ar' ? 'وقت الوصول أو الإنجاز المتوقع' : t.quoteDurationLabel}
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {arrivalChips.map((chip) => {
+              const active = quoteDuration === chip;
+              return (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setQuoteDuration(chip)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    active
+                      ? 'border-primary-container bg-primary-container text-on-primary'
+                      : 'border-border-subtle bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low'
+                  }`}
+                >
+                  {chip}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Optional Note */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-bold text-primary" htmlFor="quote-note">
+            {t.quoteNoteLabel}
+          </label>
+          <textarea
+            id="quote-note"
+            rows={2}
+            value={quoteNote}
+            onChange={(e) => setQuoteNote(e.target.value)}
+            placeholder={
+              lang === 'ar'
+                ? 'مثال: أحضر معي قطع الغيار اللازمة للفحص...'
+                : 'Ex: J’apporte les pièces nécessaires...'
+            }
+            className="w-full rounded-xl border border-border-strong bg-surface-container-lowest p-3 text-xs text-on-surface placeholder:text-text-tertiary outline-none focus:border-primary-container resize-none"
+          />
+        </div>
+
+        {/* Credit Spend Calculation */}
+        <div className="bg-surface-tint-teal rounded-lg p-3.5 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-on-surface-variant">
+              {lang === 'ar' ? 'تكلفة تقديم العرض:' : 'Coût du devis :'}
+            </span>
+            <span className="font-bold text-primary">
+              {leadCost} {t.points}
+            </span>
+          </div>
+          <div className="pt-2 border-t border-outline-variant/40">
+            <p className="text-xs font-semibold text-secondary">
+              {lang === 'ar'
+                ? `الرصيد الحالي: ${walletCredits} نقطة ← المتبقي بعد الإرسال: ${remainingCredits} نقطة`
+                : `Solde: ${walletCredits} → Restant: ${remainingCredits} pts`}
+            </p>
+          </div>
+        </div>
+
+        {insufficientCredits && (
+          <div className="bg-amber-bg/70 border border-amber-star/40 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-on-tertiary-fixed-variant">
+              {lang === 'ar' ? 'رصيدك غير كافٍ (أقل من 10 نقاط)' : 'Solde insuffisant'}
+            </span>
+            <Link
+              href={`/${lang}/pro/wallet`}
+              className="text-xs font-bold text-primary-container hover:underline whitespace-nowrap"
+            >
+              {lang === 'ar' ? 'اشحن رصيدك الآن' : 'Recharger'}
+            </Link>
+          </div>
+        )}
+
+        {/* Explicit Confirmation Checkbox */}
+        <label className="flex items-start gap-2.5 cursor-pointer p-2 rounded-lg hover:bg-surface-subtle transition-colors select-none">
+          <input
+            type="checkbox"
+            checked={confirmSpend}
+            onChange={(e) => setConfirmSpend(e.target.checked)}
+            className="mt-0.5 h-5 w-5 rounded border-border-strong text-primary-container focus:ring-primary-container cursor-pointer shrink-0"
+          />
+          <span className="text-xs font-medium text-on-surface leading-relaxed">
+            {lang === 'ar'
+              ? 'أؤكد خصم 10 نقاط لمراجعة وإرسال عرض السعر'
+              : 'Je confirme la déduction de 10 points pour envoyer ce devis'}
+          </span>
+        </label>
+
+        {quoteError && (
+          <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
+            {quoteError}
+          </div>
+        )}
+
+        {quoteSuccessMsg && (
+          <div className="p-2.5 rounded-lg bg-secondary-container/60 text-secondary text-xs font-bold text-center">
+            {quoteSuccessMsg}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={!confirmSpend || quoteSubmitting || insufficientCredits}
+          className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary font-semibold text-sm transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+        >
+          {quoteSubmitting ? t.loading : t.confirmQuote}
+        </button>
+      </form>
+    );
+  };
 
   return (
-    <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-10">
-      {/* Top Pro Banner / Wallet Summary */}
-      <div className="p-6 md:p-8 rounded-3xl bg-forest-dark text-white shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-8">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-secondary flex items-center justify-center text-white shadow-md">
-            <Wrench className="w-7 h-7" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl md:text-2xl font-black">
-                {businessName}
-              </h1>
-              {kycStatus === 'APPROVED' && (
-                <span className="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>KYC {lang === 'ar' ? 'معتمد' : lang === 'fr' ? 'Vérifié' : 'Verified'}</span>
-                </span>
-              )}
-            </div>
-            <p className="text-xs md:text-sm text-surface-subtle/80 mt-1">
-              {proProfile?.wilaya
-                ? `${formatWilayaName(proProfile.wilaya, lang)}${proProfile.commune ? ` (${formatCommuneName(proProfile.commune, lang)})` : ''} — `
-                : proProfile?.wilayaCode
-                ? `${lang === 'ar' ? 'الولاية' : 'Wilaya'} ${proProfile.wilayaCode} — `
-                : ''}
-              {lang === 'ar' ? `نطاق التغطية: ${coverageRadius} كم` : `Rayon de couverture : ${coverageRadius} km`}
-            </p>
-          </div>
-        </div>
-
-        {/* Action pills & Wallet */}
-        <div className="flex flex-wrap items-center gap-3 self-stretch md:self-auto justify-between md:justify-end bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/10">
-          <div className="flex items-center gap-2.5">
-            <Coins className="w-6 h-6 text-amber-star" />
-            <div>
-              <p className="text-[11px] text-surface-subtle">{t.walletBalance}</p>
-              <p className="text-lg font-black text-white font-mono">{walletCredits} {t.points}</p>
-            </div>
-          </div>
-          <Link
-            href={`/${lang}/pro/wallet`}
-            className="px-4 py-2 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
-          >
-            <Wallet className="w-3.5 h-3.5" />
-            <span>{t.rechargeWallet}</span>
-          </Link>
-          <Link
-            href={`/${lang}/pro/profile`}
-            className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-all flex items-center gap-1.5"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>{lang === 'ar' ? 'الإعدادات والنطاق' : lang === 'fr' ? 'Rayon & Profil' : 'Radius & Profile'}</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* Onboarding Profile Setup Banner if proProfile is missing or unconfigured */}
-      {(!proProfile || !proProfile.wilayaCode || !proProfile.communeId) && (
-        <div className="mb-8 p-5 rounded-3xl bg-secondary/10 border-2 border-secondary/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-2xl bg-secondary text-white flex items-center justify-center shrink-0 mt-0.5">
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-primary">
-                {lang === 'ar'
-                  ? 'مرحباً بك في فضاء الحرفيين! يرجى إكمال إعداد ملفك المهني'
+    <ProShell lang={lang} activeNav="leads" creditsOverride={walletCredits} kycStatusOverride={kycStatus}>
+      <div className="space-y-6">
+        {(notice === 'unauthorized' || notice === 'customer_only') && (
+          <div className="bg-amber-bg/70 border border-amber-star/40 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-medium text-on-tertiary-fixed">
+            <span className="material-symbols-outlined text-[20px] shrink-0">info</span>
+            <span>
+              {notice === 'customer_only'
+                ? lang === 'ar'
+                  ? 'أنت مسجل كحرفي. لتقديم طلب إصلاح كزبون يرجى استخدام حساب زبون.'
                   : lang === 'fr'
-                  ? 'Bienvenue sur votre espace Pro ! Veuillez configurer votre profil'
-                  : 'Welcome to your Pro Portal! Please configure your profile'}
-              </h3>
-              <p className="text-xs text-text-secondary mt-1">
-                {lang === 'ar'
-                  ? 'حدد ولايتك (من بين 58 ولاية) وبلديتك والخدمات التي تقدمها لتتمكن من تلقي ومطابقة طلبات الزبائن القريبة منك.'
-                  : lang === 'fr'
-                  ? 'Définissez votre wilaya, commune et métier pour commencer à recevoir les demandes de dépannage de votre secteur.'
-                  : 'Specify your province, municipality, and trades so you can receive and bid on matching customer requests.'}
-              </p>
-            </div>
-          </div>
-          <Link
-            href={`/${lang}/pro/profile`}
-            className="px-5 py-2.5 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold shrink-0 transition-all shadow-md flex items-center gap-2"
-          >
-            <Sliders className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'إعداد ملف الحرفي الآن ←' : lang === 'fr' ? 'Configurer mon profil →' : 'Set Up Profile Now →'}</span>
-          </Link>
-        </div>
-      )}
-
-      {/* KYC Alert Banner if not APPROVED */}
-      {kycStatus === 'UNSUBMITTED' && (
-        <div className="mb-8 p-5 rounded-3xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-sm font-bold text-amber-900">
-                {lang === 'ar' ? 'توثيق الهوية (KYC) مطلوب لتلقي طلبات الزبائن' : lang === 'fr' ? 'Vérification d’identité (KYC) requise' : 'Identity Verification (KYC) Required'}
-              </h3>
-              <p className="text-xs text-amber-700 mt-0.5">
-                {lang === 'ar'
-                  ? 'وفقاً لسياسة الأمان، لا يمكن إرسال عروض الأسعار إلا للحرفيين المعتمدين ببطاقة التعريف الوطنية البيومترية.'
-                  : lang === 'fr'
-                  ? 'Téléversez votre carte nationale biométrique pour valider votre compte et postuler aux leads.'
-                  : 'Upload your biometric national ID card to verify your account and bid on leads.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={openKycModal}
-            className="px-5 py-2.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 transition-all shadow-xs flex items-center gap-2 cursor-pointer"
-          >
-            <FileCheck className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'إرسال وثائق الهوية الآن' : lang === 'fr' ? 'Vérifier mon identité' : 'Verify Identity Now'}</span>
-          </button>
-        </div>
-      )}
-
-      {kycStatus === 'PENDING' && (
-        <div className="mb-8 p-5 rounded-3xl bg-blue-50 border border-blue-200 flex items-center gap-3">
-          <Clock className="w-5 h-5 text-blue-600 shrink-0" />
-          <div>
-            <h3 className="text-sm font-bold text-blue-900">
-              {lang === 'ar' ? 'وثائق الهوية قيد المراجعة الإدارية' : lang === 'fr' ? 'Dossier KYC en cours de validation' : 'KYC Documents Pending Admin Review'}
-            </h3>
-            <p className="text-xs text-blue-700 mt-0.5">
-              {lang === 'ar'
-                ? 'فريق العمل يقوم بمراجعة بطاقة التعريف الوطنية الخاصة بك (عادة أقل من ساعتين).'
+                  ? 'Vous êtes connecté en tant qu’artisan. Utilisez un compte client pour publier une demande.'
+                  : 'You are signed in as a Pro. Use a customer account to post a service request.'
+                : lang === 'ar'
+                ? 'ليست لديك صلاحية الوصول إلى تلك الصفحة.'
                 : lang === 'fr'
-                ? 'Nos administrateurs vérifient vos documents biométriques sous 2 heures ouvrées.'
-                : 'Our team is reviewing your biometric ID documents (usually within 2 hours).'}
-            </p>
+                ? 'Vous n’avez pas l’autorisation d’accéder à cette page.'
+                : 'You do not have permission to access that page.'}
+            </span>
           </div>
-        </div>
-      )}
+        )}
 
-      {kycStatus === 'REJECTED' && (
-        <div className="mb-8 p-5 rounded-3xl bg-red-50 border border-red-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-sm font-bold text-red-900">
-                {lang === 'ar' ? 'تم رفض وثائق التوثيق السابقة' : lang === 'fr' ? 'Dossier KYC refusé' : 'KYC Submission Rejected'}
-              </h3>
-              <p className="text-xs text-red-700 mt-0.5">
-                {kycInfo?.kycRejectionReason || (lang === 'ar' ? 'يرجى إعادة رفع صور واضحة لبطاقة التعريف' : lang === 'fr' ? 'Veuillez retransmettre des photos lisibles.' : 'Please re-upload clear photos of your ID card.')}
-              </p>
+        {/* KYC Alert Banner if not approved */}
+        {kycStatus !== 'APPROVED' && (
+          <div className="bg-amber-bg/60 border border-amber-star/40 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-bg text-on-tertiary-fixed-variant flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[22px]">verified_user</span>
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-on-tertiary-fixed">
+                  {kycStatus === 'PENDING'
+                    ? lang === 'ar' ? 'ملف التوثيق قيد المراجعة' : 'Vérification KYC en cours'
+                    : lang === 'ar' ? 'وثّق حسابك لاستقبال طلبات الزبائن' : 'Vérifiez votre identité (KYC)'}
+                </h2>
+                <p className="text-xs text-on-tertiary-fixed-variant mt-0.5 leading-relaxed">
+                  {kycStatus === 'PENDING'
+                    ? lang === 'ar'
+                      ? 'يقوم فريقنا بمراجعة بطاقتك البيومترية لتفعيل استقبال الطلبات.'
+                      : 'Votre dossier est en cours de validation par notre équipe.'
+                    : lang === 'ar'
+                    ? 'ارفع صورة البطاقة البيومترية (الوجه والظهر) لتفعيل حسابك والظهور للزبائن.'
+                    : 'Téléversez votre pièce d’identité pour recevoir des demandes clients.'}
+                </p>
+              </div>
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={openKycModal}
-            className="px-5 py-2.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold shrink-0 transition-all shadow-xs flex items-center gap-2 cursor-pointer"
-          >
-            <Upload className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'إعادة الإرسال' : lang === 'fr' ? 'Retransmettre' : 'Resubmit'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Leads Feed Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h2 className="text-xl md:text-2xl font-extrabold text-primary">
-            {t.proLeadsTitle}
-          </h2>
-          <p className="text-xs md:text-sm text-text-secondary mt-1">
-            {t.proLeadsSub}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={loadLeads}
-          className="text-xs font-bold text-secondary hover:underline cursor-pointer"
-        >
-          {lang === 'ar' ? 'تحديث الطلبات ↻' : lang === 'fr' ? 'Actualiser ↻' : 'Refresh Leads ↻'}
-        </button>
-      </div>
-
-      {/* Leads List */}
-      {loading ? (
-        <div className="py-20 text-center">
-          <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-3" />
-          <p className="text-text-secondary text-sm">
-            {lang === 'ar' ? 'جاري البحث عن طلبات مطابقة بنظام PostGIS...' : lang === 'fr' ? 'Recherche des leads spatiaux...' : 'Searching matching leads with PostGIS...'}
-          </p>
-        </div>
-      ) : leads.length === 0 ? (
-        <div className="p-12 text-center bg-surface-warm rounded-3xl border border-border-subtle">
-          <AlertCircle className="w-10 h-10 text-text-tertiary mx-auto mb-3" />
-          <h3 className="text-base font-bold text-primary">
-            {lang === 'ar' ? 'لا توجد طلبات جديدة حالياً في نطاقك' : lang === 'fr' ? 'Aucune nouvelle demande dans votre rayon' : 'No new requests in your coverage area'}
-          </h3>
-          <p className="text-xs text-text-secondary mt-1 max-w-md mx-auto">
-            {lang === 'ar'
-              ? 'الطلبات تظهر فور إرسالها من زبائن منطقتك الجغرافية. يمكنك توسيع نطاق التغطية أو تعديل الولاية والبلدية في الإعدادات.'
-              : lang === 'fr'
-              ? 'Les demandes des clients s’affichent instantanément selon votre rayon d’intervention. Vous pouvez élargir votre zone dans les paramètres.'
-              : 'Requests appear immediately when customers submit in your area. You can expand your coverage radius in settings.'}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {leads.map((lead) => {
-            const quoteCount = lead.quotes?.length || 0;
-            const isQuotedFull = quoteCount >= 4;
-
-            return (
-              <div
-                key={lead.id}
-                className="p-6 rounded-3xl bg-white shadow-sm hover:shadow-md border border-border-subtle flex flex-col justify-between gap-5 transition-all"
+            {kycStatus !== 'PENDING' && (
+              <button
+                type="button"
+                onClick={() => setKycDialogOpen(true)}
+                className="min-h-[42px] px-4 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-xs font-bold whitespace-nowrap cursor-pointer"
               >
-                <div>
-                  {/* Top info badge row */}
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="px-3 py-1 rounded-full bg-surface-tint-teal text-secondary text-xs font-bold">
-                      {formatServiceName(lead.service, lang)}
-                    </span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        lead.urgency === 'EMERGENCY'
-                          ? 'bg-red-50 text-red-600 border border-red-200'
-                          : 'bg-surface-subtle text-text-secondary'
+                {lang === 'ar' ? 'إرسال وثائق التوثيق' : 'Soumettre KYC'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Grid: 8-col Leads Feed + 4-col Sticky Quote Confirmation Panel */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* Primary Feed */}
+          <section className="xl:col-span-8 space-y-5">
+            {/* Heading & Compact Filter Bar */}
+            <div className="bg-surface-container-lowest rounded-xl p-5 elevation-1 space-y-4">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold text-primary">
+                  {lang === 'ar' ? 'فرص العمل المتاحة' : t.proLeadsTitle}
+                </h1>
+                <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
+                  {lang === 'ar'
+                    ? 'طلبات الزبائن القريبة من نطاق عملك'
+                    : t.proLeadsSub}
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border-subtle">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter('all')}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                      categoryFilter === 'all'
+                        ? 'bg-primary-container text-on-primary'
+                        : 'bg-surface-subtle text-on-surface-variant hover:bg-surface-container-high'
+                    }`}
+                  >
+                    {lang === 'ar' ? 'الكل' : lang === 'fr' ? 'Tout' : 'All'}
+                  </button>
+                  {uniqueCategories.map(([slug, label]) => (
+                    <button
+                      key={slug}
+                      type="button"
+                      onClick={() => setCategoryFilter(slug)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                        categoryFilter === slug
+                          ? 'bg-primary-container text-on-primary'
+                          : 'bg-surface-subtle text-on-surface-variant hover:bg-surface-container-high'
                       }`}
                     >
-                      {formatUrgency(lead.urgency, lang)}
-                    </span>
-                  </div>
-
-                  {/* Commune & Spatial distance */}
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-text-primary mb-3">
-                    <MapPin className="w-4 h-4 text-secondary shrink-0" />
-                    <span>
-                      {formatCommuneName(lead.commune, lang)}
-                    </span>
-                    {lead.distance_km !== undefined && (
-                      <span className="font-mono text-text-tertiary">
-                        ({lead.distance_km} km)
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Breakdown photos if attached */}
-                  {lead.photoUrls && lead.photoUrls.length > 0 && (
-                    <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
-                      {lead.photoUrls.map((pUrl: string, idx: number) => (
-                        <img
-                          key={idx}
-                          src={getFileUrl(pUrl)}
-                          alt="Panne"
-                          className="w-14 h-14 rounded-xl object-cover border border-border-subtle shrink-0"
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Questionnaire responses preview */}
-                  {lead.intakeResponses && (
-                    <div className="p-3.5 rounded-2xl bg-surface-warm text-xs flex flex-col gap-1.5 mb-3 border border-border-subtle/50">
-                      {Object.keys(lead.intakeResponses).map((key) => (
-                        <div key={key} className="flex justify-between items-center text-[11px] gap-2">
-                          <span className="text-text-tertiary font-medium">
-                            {formatQuestionTitle(lead.service?.intakeSchema?.properties?.[key] || null, key, lang)}:
-                          </span>
-                          <span className="font-bold text-text-primary">
-                            {formatQuestionOption(key, lead.intakeResponses[key], lang)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Darija voice note player if present */}
-                  {lead.voiceNoteUrl && (
-                    <div className="p-3 rounded-2xl bg-surface-tint-teal border border-secondary-container flex items-center gap-2 mb-3">
-                      <Mic className="w-4 h-4 text-secondary shrink-0" />
-                      <audio src={getFileUrl(lead.voiceNoteUrl)} controls className="h-7 w-full text-xs" />
-                    </div>
-                  )}
-
-                  {/* Client phone privacy guarantee notice */}
-                  <div className="flex items-center gap-1.5 text-[11px] text-text-tertiary mt-2">
-                    <Lock className="w-3.5 h-3.5 text-text-tertiary" />
-                    <span>{t.clientPhoneMasked}</span>
-                  </div>
-                </div>
-
-                {/* Bottom quote action footer */}
-                <div className="pt-4 border-t border-border-subtle flex items-center justify-between">
-                  <div className="flex flex-col">
-                    <span className="text-[11px] text-text-tertiary">{t.quotesReceived}</span>
-                    <span className="text-xs font-mono font-bold text-text-primary">
-                      {quoteCount} / 4
-                    </span>
-                  </div>
-
-                  {isQuotedFull ? (
-                    <span className="px-4 py-2 rounded-full bg-surface-subtle text-text-tertiary text-xs font-bold">
-                      {lang === 'ar' ? 'اكتمل الحد' : lang === 'fr' ? 'Complet (4/4)' : 'Cap reached (4/4)'}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => openQuoteModal(lead)}
-                      className="px-4 py-2 rounded-full bg-primary-container hover:bg-brand-emerald text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>{t.submitQuoteBtn}</span>
+                      {label}
                     </button>
-                  )}
+                  ))}
                 </div>
+
+                <select
+                  value={communeFilter}
+                  onChange={(e) => setCommuneFilter(e.target.value)}
+                  className="w-full sm:w-48 rounded-lg border border-border-subtle bg-surface-subtle text-on-surface text-xs font-semibold py-2 px-3 outline-none focus:border-primary-container"
+                >
+                  <option value="all">{lang === 'ar' ? 'كل البلديات' : 'Toutes communes'}</option>
+                  {uniqueCommunes.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
               </div>
-            );
-          })}
+            </div>
+
+            {/* Lead Cards List */}
+            {loading ? (
+              <div className="space-y-4">
+                {[1, 2].map((i) => (
+                  <div key={i} className="bg-surface-container-lowest rounded-xl p-6 elevation-1 animate-pulse space-y-3">
+                    <div className="h-4 w-32 bg-surface-container-high rounded" />
+                    <div className="h-6 w-64 bg-surface-container-low rounded" />
+                    <div className="h-10 w-full bg-surface-container-low rounded" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredLeads.length === 0 ? (
+              <div className="bg-surface-container-lowest rounded-xl p-8 elevation-1 text-center space-y-3">
+                <span className="material-symbols-outlined text-[40px] text-secondary">explore</span>
+                <h2 className="text-base font-bold text-primary">
+                  {lang === 'ar' ? 'لا توجد طلبات متاحة حالياً في هذا الفلتر' : 'Aucune demande disponible'}
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary max-w-md mx-auto">
+                  {lang === 'ar'
+                    ? 'وسّع نطاق التغطية أو أضف تخصصات أخرى لاستقبال المزيد من الطلبات.'
+                    : 'Élargissez votre zone de couverture pour recevoir plus de demandes.'}
+                </p>
+                <Link
+                  href={`/${lang}/pro/profile`}
+                  className="inline-flex min-h-[42px] px-5 py-2 rounded-lg border border-primary-container text-primary-container hover:bg-primary-container hover:text-on-primary text-xs font-bold transition-colors items-center"
+                >
+                  {lang === 'ar' ? 'تعديل نطاق الخدمة' : t.servicesAndCoverage}
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredLeads.map((lead) => {
+                  const isSelected = selectedLead?.id === lead.id;
+                  const isEmergency = lead.urgency === 'EMERGENCY';
+
+                  return (
+                    <article
+                      key={lead.id}
+                      onClick={() => handleSelectLead(lead, false)}
+                      className={`bg-surface-container-lowest rounded-xl p-5 elevation-1 transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-2 border-primary-container'
+                          : 'border border-border-subtle hover:border-outline-variant'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold ${
+                            isEmergency
+                              ? 'bg-error-container text-on-error-container'
+                              : 'bg-surface-tint-teal text-secondary'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isEmergency ? 'bg-error' : 'bg-secondary'
+                            }`}
+                          />
+                          <span>{formatUrgency(lead.urgency, lang)}</span>
+                        </span>
+                        <span className="text-xs text-text-secondary">
+                          {lead.createdAt
+                            ? new Date(lead.createdAt).toLocaleDateString(
+                                lang === 'ar' ? 'ar-DZ' : 'fr-DZ',
+                                { month: 'short', day: 'numeric' }
+                              )
+                            : ''}
+                        </span>
+                      </div>
+
+                      <h2 className="text-lg font-bold text-primary mb-2">
+                        {formatServiceName(lead.service, lang)}
+                      </h2>
+
+                      {lead.intakeResponses?.details && (
+                        <p className="text-xs sm:text-sm text-text-secondary mb-3 line-clamp-2">
+                          {lead.intakeResponses.details}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-text-secondary text-xs sm:text-sm mb-4">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[18px] text-secondary">
+                            location_on
+                          </span>
+                          <span>
+                            {formatCommuneName(lead.commune, lang)}
+                            {lead.distanceKm !== undefined
+                              ? ` • ${Number(lead.distanceKm).toFixed(1)} كم`
+                              : ''}
+                          </span>
+                        </span>
+
+                        {Array.isArray(lead.photoUrls) && lead.photoUrls.length > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[18px] text-text-tertiary">
+                              photo_camera
+                            </span>
+                            <span>
+                              {lead.photoUrls.length} {lang === 'ar' ? 'صور' : 'photos'}
+                            </span>
+                          </span>
+                        )}
+
+                        {lead.voiceNoteUrl && (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[18px] text-text-tertiary">
+                              mic
+                            </span>
+                            <span>{lang === 'ar' ? 'رسالة صوتية' : 'Mémo vocal'}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Voice / Photo quick preview when selected */}
+                      {isSelected && (lead.voiceNoteUrl || (lead.photoUrls && lead.photoUrls.length > 0)) && (
+                        <div className="mb-4 space-y-2 p-3 rounded-lg bg-surface-subtle">
+                          {lead.voiceNoteUrl && (
+                            <audio controls src={getFileUrl(lead.voiceNoteUrl)} className="w-full h-9" />
+                          )}
+                          {Array.isArray(lead.photoUrls) && lead.photoUrls.length > 0 && (
+                            <div className="flex gap-2 overflow-x-auto">
+                              {lead.photoUrls.map((url: string, idx: number) => (
+                                <img
+                                  key={idx}
+                                  src={getFileUrl(url)}
+                                  alt={`lead-${idx}`}
+                                  className="w-20 h-16 rounded-lg object-cover border border-border-subtle shrink-0"
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Explicit Privacy Notice (Strict Invariant) */}
+                      <div className="flex items-start gap-2 bg-surface-warm rounded-lg p-3 mb-4">
+                        <span className="material-symbols-outlined text-[18px] text-guarantee-blue shrink-0 mt-0.5">
+                          lock
+                        </span>
+                        <p className="text-xs text-on-surface-variant">
+                          {lang === 'ar'
+                            ? 'اسم الزبون، رقم الهاتف، والعنوان الدقيق مخفية حتى قبول العرض'
+                            : 'Nom, téléphone et adresse exacte masqués jusqu’à acceptation du devis'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectLead(lead, window.innerWidth < 1280);
+                          }}
+                          className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold transition-colors cursor-pointer"
+                        >
+                          {lang === 'ar'
+                            ? 'راجع الطلب وقدّم عرضك'
+                            : lang === 'fr'
+                            ? 'Examiner & Envoyer un devis'
+                            : 'Review & Send Quote'}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Practical Broaden-Area Card */}
+            <div className="bg-surface-container-low rounded-xl p-5 border border-border-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span className="w-10 h-10 rounded-full bg-surface-container-lowest text-primary-container flex items-center justify-center shrink-0 elevation-1">
+                  <span className="material-symbols-outlined text-[22px]">explore</span>
+                </span>
+                <p className="text-sm text-on-surface leading-relaxed">
+                  {lang === 'ar'
+                    ? 'هل تبحث عن طلبات أكثر؟ وسّع نطاق الخدمة ليشمل بلديات مجاورة.'
+                    : 'Vous voulez plus de demandes ? Élargissez votre zone de couverture.'}
+                </p>
+              </div>
+              <Link
+                href={`/${lang}/pro/profile`}
+                className="shrink-0 min-h-[42px] px-4 py-2 rounded-lg border-[1.5px] border-primary-container text-primary-container hover:bg-primary-container hover:text-on-primary text-xs font-bold transition-colors flex items-center"
+              >
+                {lang === 'ar' ? 'تعديل نطاق الخدمة' : 'Modifier la zone'}
+              </Link>
+            </div>
+          </section>
+
+          {/* Desktop Quote Confirmation Panel (4 cols) */}
+          <aside className="hidden xl:block xl:col-span-4 sticky top-24">
+            <div className="bg-surface-container-lowest rounded-xl p-5 elevation-2 border border-border-subtle">
+              {renderQuotePanelContent()}
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      {/* Mobile Quote Submission Modal / Sheet (Stitch 15) */}
+      {mobileSheetOpen && (
+        <div className="fixed inset-0 z-50 xl:hidden bg-forest-dark/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-surface-container-lowest w-full max-w-md rounded-t-2xl sm:rounded-2xl max-h-[90vh] overflow-y-auto p-5 elevation-3">
+            <div className="flex items-center justify-end mb-2">
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(false)}
+                className="w-9 h-9 rounded-full hover:bg-surface-subtle flex items-center justify-center text-text-secondary cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            {renderQuotePanelContent()}
+          </div>
         </div>
       )}
 
-      {/* Quote Submission Modal */}
-      <dialog
-        ref={quoteDialogRef}
-        onClose={closeQuoteModal}
-        aria-labelledby="quote-dialog-title"
-        className="p-0 rounded-3xl bg-white shadow-2xl max-w-lg w-full border border-border-subtle backdrop:bg-forest-dark/60 text-text-primary"
-      >
-        <div className="p-6 md:p-8 flex flex-col">
-          <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
-            <h2 id="quote-dialog-title" className="text-lg font-bold text-primary flex items-center gap-2">
-              <Send className="w-5 h-5 text-secondary" />
-              <span>{t.submitQuoteBtn}</span>
-            </h2>
-            <button
-              type="button"
-              onClick={closeQuoteModal}
-              className="p-2 rounded-full hover:bg-surface-subtle text-text-secondary transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {quoteError && (
-            <div className="mt-4 p-3.5 rounded-2xl bg-red-50 text-red-700 text-xs border border-red-200">
-              {quoteError}
-            </div>
-          )}
-
-          {quoteSuccessMsg && (
-            <div className="mt-4 p-3.5 rounded-2xl bg-green-50 text-green-700 text-xs border border-green-200 flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 text-green-600" />
-              <span>{quoteSuccessMsg}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleQuoteSubmit} className="mt-5 flex flex-col gap-4">
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-                {t.quotePriceLabel}
-              </label>
-              <input
-                type="number"
-                required
-                min={500}
-                step={100}
-                value={quotePrice}
-                onChange={(e) => setQuotePrice(Number(e.target.value))}
-                className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm font-bold text-primary focus:outline-none focus:border-secondary"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-                {t.quoteDurationLabel}
-              </label>
-              <input
-                type="text"
-                required
-                value={quoteDuration}
-                onChange={(e) => setQuoteDuration(e.target.value)}
-                placeholder={lang === 'ar' ? 'مثال: ساعتان / صباح الغد' : lang === 'fr' ? 'Ex: 2 heures / Demain matin' : 'e.g. 2 hours / Tomorrow morning'}
-                className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm focus:outline-none focus:border-secondary"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-                {t.quoteNoteLabel}
-              </label>
-              <textarea
-                rows={3}
-                value={quoteNote}
-                onChange={(e) => setQuoteNote(e.target.value)}
-                placeholder={lang === 'ar' ? 'مثال: تشخيص دقيق، التنقل مشمول وضمان على التصليح.' : lang === 'fr' ? 'Ex: Diagnostic précis, déplacement inclus et garantie sur la réparation.' : 'e.g. Accurate diagnostics, travel included, work guaranteed.'}
-                className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm focus:outline-none focus:border-secondary resize-none"
-              />
-            </div>
-
-            {/* Atomic Credits Fee Notice */}
-            <div className="p-3.5 rounded-2xl bg-surface-tint-teal border border-secondary-container flex items-center gap-2.5 text-xs text-secondary font-semibold">
-              <Coins className="w-4 h-4 text-secondary shrink-0" />
-              <span>{t.quoteFeeNotice}</span>
-            </div>
-
-            <div className="mt-2 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={closeQuoteModal}
-                className="flex-1 py-3 rounded-full border border-border-subtle text-xs font-bold text-text-secondary hover:bg-surface-subtle transition-all cursor-pointer"
-              >
-                {t.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={quoteSubmitting}
-                className="flex-1 py-3 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold transition-all shadow-md disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {quoteSubmitting ? (
-                  <span>{t.submitting}</span>
-                ) : (
-                  <>
-                    <span>{t.confirmQuote}</span>
-                    <Send className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-        </div>
-      </dialog>
-
       {/* KYC Submission Modal */}
-      <dialog
-        ref={kycDialogRef}
-        onClose={closeKycModal}
-        aria-labelledby="kyc-dialog-title"
-        className="p-0 rounded-3xl bg-white shadow-2xl max-w-lg w-full border border-border-subtle backdrop:bg-forest-dark/60 text-text-primary"
-      >
-        <div className="p-6 md:p-8 flex flex-col">
-          <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
-            <h2 id="kyc-dialog-title" className="text-lg font-bold text-primary flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-secondary" />
-              <span>{lang === 'ar' ? 'توثيق الهوية البيومترية (KYC)' : lang === 'fr' ? 'Vérification Biométrique KYC' : 'Biometric Identity Verification (KYC)'}</span>
-            </h2>
-            <button
-              type="button"
-              onClick={closeKycModal}
-              className="p-2 rounded-full hover:bg-surface-subtle text-text-secondary transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {kycError && (
-            <div className="mt-4 p-3.5 rounded-2xl bg-red-50 text-red-700 text-xs border border-red-200">
-              {kycError}
-            </div>
-          )}
-
-          {kycSuccessMsg && (
-            <div className="mt-4 p-3.5 rounded-2xl bg-green-50 text-green-700 text-xs border border-green-200 flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 text-green-600" />
-              <span>{kycSuccessMsg}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleKycSubmit} className="mt-5 flex flex-col gap-4">
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-                {lang === 'ar' ? 'رقم التعريف الوطني (NIN - 18 رقماً)' : lang === 'fr' ? 'Numéro d’Identification National (NIN - 18 chiffres)' : 'National Identification Number (NIN - 18 digits)'}
-              </label>
-              <input
-                type="text"
-                required
-                value={ninNumber}
-                onChange={(e) => setNinNumber(e.target.value)}
-                placeholder="107050012345678901"
-                className="w-full px-4 py-2.5 rounded-xl border border-border-strong text-sm font-mono focus:outline-none focus:border-secondary"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-                {lang === 'ar' ? 'صورة بطاقة التعريف (الوجه الأمامي)' : lang === 'fr' ? 'CNI Recto (Face avant)' : 'National ID Front'}
-              </label>
-              <input
-                type="file"
-                required
-                accept="image/*,application/pdf"
-                onChange={(e) => setCniFrontFile(e.target.files?.[0] || null)}
-                className="w-full text-xs text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-secondary/10 file:text-secondary hover:file:bg-secondary/20 cursor-pointer"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-                {lang === 'ar' ? 'صورة بطاقة التعريف (الوجه الخلفي)' : lang === 'fr' ? 'CNI Verso (Face arrière)' : 'National ID Back'}
-              </label>
-              <input
-                type="file"
-                required
-                accept="image/*,application/pdf"
-                onChange={(e) => setCniBackFile(e.target.files?.[0] || null)}
-                className="w-full text-xs text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-secondary/10 file:text-secondary hover:file:bg-secondary/20 cursor-pointer"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-secondary uppercase mb-1">
-                {lang === 'ar' ? 'بطاقة الحرفي أو السجل التجاري (اختياري)' : lang === 'fr' ? 'Carte d’artisan ou Registre de commerce (optionnel)' : 'Artisan Card or Commercial Register (optional)'}
-              </label>
-              <input
-                type="file"
-                accept="image/*,application/pdf"
-                onChange={(e) => setArtisanCardFile(e.target.files?.[0] || null)}
-                className="w-full text-xs text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-surface-subtle file:text-text-secondary hover:file:bg-border-subtle cursor-pointer"
-              />
-            </div>
-
-            <div className="mt-2 flex items-center gap-3">
+      {kycDialogOpen && (
+        <div className="fixed inset-0 z-50 bg-forest-dark/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-6 elevation-3 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-primary">
+                {lang === 'ar' ? 'توثيق الهوية البيومترية (KYC)' : 'Vérification KYC'}
+              </h3>
               <button
                 type="button"
-                onClick={closeKycModal}
-                className="flex-1 py-3 rounded-full border border-border-subtle text-xs font-bold text-text-secondary hover:bg-surface-subtle transition-all cursor-pointer"
+                onClick={() => setKycDialogOpen(false)}
+                className="w-9 h-9 rounded-lg hover:bg-surface-subtle flex items-center justify-center cursor-pointer"
               >
-                {t.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={kycSubmitting}
-                className="flex-1 py-3 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold transition-all shadow-md disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {kycSubmitting ? (
-                  <span>{t.submitting}</span>
-                ) : (
-                  <span>{lang === 'ar' ? 'إرسال الملف للتوثيق' : lang === 'fr' ? 'Transmettre le dossier' : 'Submit KYC Documents'}</span>
-                )}
+                <span className="material-symbols-outlined">close</span>
               </button>
             </div>
-          </form>
+
+            {kycSuccessMsg ? (
+              <div className="p-5 text-center space-y-2 text-secondary font-bold text-sm">
+                <span className="material-symbols-outlined text-[36px]">check_circle</span>
+                <p>{kycSuccessMsg}</p>
+              </div>
+            ) : (
+              <form onSubmit={handleKycSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-primary mb-1">
+                    {lang === 'ar' ? 'رقم التعريف الوطني (NIN)' : 'Numéro NIN'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={ninNumber}
+                    onChange={(e) => setNinNumber(e.target.value)}
+                    placeholder="18 digits NIN"
+                    className="w-full min-h-[44px] rounded-lg border border-border-strong px-3 text-sm outline-none ltr-override"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-primary mb-1">
+                    {lang === 'ar' ? 'وجه بطاقة التعريف البيومترية' : 'Recto CNI'} *
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    required
+                    onChange={(e) => setCniFrontFile(e.target.files?.[0] || null)}
+                    className="w-full text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-primary mb-1">
+                    {lang === 'ar' ? 'ظهر بطاقة التعريف البيومترية' : 'Verso CNI'} *
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    required
+                    onChange={(e) => setCniBackFile(e.target.files?.[0] || null)}
+                    className="w-full text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-primary mb-1">
+                    {lang === 'ar' ? 'بطاقة الحرفي / السجل التجاري (اختياري)' : 'Carte Artisan / RC (optionnel)'}
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => setArtisanCardFile(e.target.files?.[0] || null)}
+                    className="w-full text-xs"
+                  />
+                </div>
+
+                {kycError && <p className="text-xs font-semibold text-error">{kycError}</p>}
+
+                <button
+                  type="submit"
+                  disabled={kycSubmitting}
+                  className="w-full min-h-[46px] rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {kycSubmitting ? t.loading : lang === 'ar' ? 'إرسال للمراجعة' : 'Envoyer'}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
-      </dialog>
-    </div>
+      )}
+    </ProShell>
   );
 }
 
-export default function ProDashboardPage() {
+export default function ProPortalPage() {
   return (
-    <Suspense fallback={<div className="py-24 text-center">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-[60vh] flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
       <ProPortalContent />
     </Suspense>
   );

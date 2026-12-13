@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../database/prisma.service';
 import { MatchingService } from '../matching/matching.service';
 import { CreateOrUpdateProProfileDto } from './dto/create-pro-profile.dto';
@@ -16,6 +17,7 @@ export class ProService {
   constructor(
     private prisma: PrismaService,
     private matchingService: MatchingService,
+    private jwtService: JwtService,
   ) {}
 
   async getProfile(userId: string) {
@@ -71,15 +73,29 @@ export class ProService {
       throw new BadRequestException('At least one valid active service must be selected');
     }
 
-    // Guarantee user role is set to PRO and optional phone number is updated
-    const userUpdateData: any = { role: UserRole.PRO };
+    // Guarantee user exists and upgrade CUSTOMER -> PRO (never downgrade ADMIN)
+    const existingUser = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, role: true },
+    });
+    if (!existingUser) {
+      throw new NotFoundException('User not found');
+    }
+
+    const upgradedToPro = existingUser.role === UserRole.CUSTOMER;
+    const userUpdateData: any = {};
+    if (upgradedToPro) {
+      userUpdateData.role = UserRole.PRO;
+    }
     if (dto.phoneNumber) {
       userUpdateData.phoneNumber = normalizeAlgerianPhone(dto.phoneNumber);
     }
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: userUpdateData,
-    });
+    if (Object.keys(userUpdateData).length > 0) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: userUpdateData,
+      });
+    }
 
     // 3. Upsert Pro Profile
     const proProfile = await this.prisma.proProfile.upsert({
@@ -133,7 +149,20 @@ export class ProService {
       });
     }
 
-    return this.getProfile(userId);
+    const updatedProfile = await this.getProfile(userId);
+    if (upgradedToPro && updatedProfile) {
+      const accessToken = this.jwtService.sign({
+        sub: existingUser.id,
+        email: existingUser.email,
+        role: UserRole.PRO,
+      });
+      return {
+        ...updatedProfile,
+        accessToken,
+      };
+    }
+
+    return updatedProfile;
   }
 
   async getLeads(userId: string) {

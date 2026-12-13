@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   translations,
   Language,
@@ -19,52 +18,56 @@ import {
   fetchAdminWilayas,
   toggleWilaya,
   getFileUrl,
+  clearAuthSession,
 } from '@/lib/api';
-import {
-  ShieldAlert,
-  ShieldCheck,
-  Building,
-  MapPin,
-  Check,
-  X,
-  Users,
-  Coins,
-  FileText,
-  AlertCircle,
-  ExternalLink,
-  RotateCcw,
-  Sliders,
-} from 'lucide-react';
+import AdminShell from '@/components/AdminShell';
+
+interface AuditEntry {
+  id: string;
+  text: string;
+  time: string;
+}
 
 function AdminDashboardContent() {
   const params = useParams();
+  const router = useRouter();
   const rawLang = params?.lang as string;
   const lang: Language = resolveLanguage(rawLang);
+  const t = translations[lang] || translations.ar;
 
   const [activeTab, setActiveTab] = useState<'kyc' | 'slips' | 'wilayas'>('kyc');
   const [stats, setStats] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Tab Data
+  // Data
   const [pendingKyc, setPendingKyc] = useState<any[]>([]);
   const [slips, setSlips] = useState<any[]>([]);
   const [wilayas, setWilayas] = useState<any[]>([]);
+  const [wilayaSearch, setWilayaSearch] = useState('');
+  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
 
-  // Action States
-  const [actionLoadingId, setActionLoadingId] = useState<string | number | null>(null);
-  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  // Modal State
+  const [modalState, setModalState] = useState<{
+    open: boolean;
+    type: 'inspect' | 'approve_kyc' | 'reject_kyc' | 'toggle_wilaya' | 'inspect_slip' | null;
+    target?: any;
+  }>({ open: false, type: null });
+  const [reasonInput, setReasonInput] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const pushAudit = (text: string) => {
+    const time = new Date().toLocaleTimeString(lang === 'ar' ? 'ar-DZ' : 'fr-DZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    setAuditLogs((prev) => [{ id: String(Date.now()), text, time }, ...prev].slice(0, 6));
+  };
 
   const loadAllData = () => {
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
-      setError(
-        lang === 'ar'
-          ? 'يرجى تسجيل الدخول بحساب مسؤول (ADMIN)'
-          : lang === 'fr'
-          ? 'Connexion administrateur requise'
-          : 'Admin login required'
-      );
+      setError(lang === 'ar' ? 'يرجى تسجيل الدخول بحساب مسؤول (ADMIN)' : 'Admin login required');
       setLoading(false);
       return;
     }
@@ -73,22 +76,10 @@ function AdminDashboardContent() {
     setError(null);
 
     Promise.all([
-      fetchAdminStats(token).catch((err) => {
-        console.error(err);
-        return null;
-      }),
-      fetchAdminPendingKyc(token).catch((err) => {
-        console.error(err);
-        return [];
-      }),
-      fetchAdminSlips(token).catch((err) => {
-        console.error(err);
-        return [];
-      }),
-      fetchAdminWilayas(token).catch((err) => {
-        console.error(err);
-        return [];
-      }),
+      fetchAdminStats(token),
+      fetchAdminPendingKyc(token),
+      fetchAdminSlips(token),
+      fetchAdminWilayas(token),
     ])
       .then(([statsData, kycData, slipsData, wilayasData]) => {
         if (statsData) setStats(statsData);
@@ -96,15 +87,14 @@ function AdminDashboardContent() {
         if (Array.isArray(slipsData)) setSlips(slipsData);
         if (Array.isArray(wilayasData)) setWilayas(wilayasData);
       })
-      .catch((err) => {
-        setError(
-          err.message ||
-            (lang === 'ar'
-              ? 'حدث خطأ أثناء تحميل البيانات'
-              : lang === 'fr'
-              ? 'Erreur lors du chargement des données'
-              : 'Error loading admin data')
-        );
+      .catch((err: any) => {
+        const msg = String(err?.message || '');
+        if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('forbidden')) {
+          clearAuthSession();
+          router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/admin`)}&notice=admin_only`);
+          return;
+        }
+        setError(msg || 'Failed to load admin data');
       })
       .finally(() => setLoading(false));
   };
@@ -113,489 +103,660 @@ function AdminDashboardContent() {
     loadAllData();
   }, []);
 
-  const handleKycReview = async (proId: string, status: 'APPROVED' | 'REJECTED') => {
+  const handleConfirmModal = async () => {
     const token = localStorage.getItem('eqdili_token');
-    if (!token) return;
-
-    let reason: string | undefined = undefined;
-    if (status === 'REJECTED') {
-      const input = prompt(
-        lang === 'ar'
-          ? 'سبب الرفض (اختياري):'
-          : lang === 'fr'
-          ? 'Motif du refus (optionnel) :'
-          : 'Rejection reason (optional):'
-      );
-      if (input === null) return; // user cancelled
-      reason = input || undefined;
+    if (!token || !modalState.type || !modalState.target) {
+      setModalState({ open: false, type: null });
+      return;
     }
 
-    setActionLoadingId(proId);
+    setActionLoading(true);
     try {
-      await reviewKyc(proId, { status, rejectionReason: reason }, token);
+      if (modalState.type === 'approve_kyc') {
+        await reviewKyc(modalState.target.proId || modalState.target.id, { status: 'APPROVED' }, token);
+        pushAudit(
+          lang === 'ar'
+            ? `قبول توثيق الحرفي: ${modalState.target.businessName || modalState.target.user?.fullName || ''}`
+            : `Approved KYC: ${modalState.target.businessName || ''}`
+        );
+      } else if (modalState.type === 'reject_kyc') {
+        await reviewKyc(
+          modalState.target.proId || modalState.target.id,
+          { status: 'REJECTED', rejectionReason: reasonInput.trim() || undefined },
+          token
+        );
+        pushAudit(
+          lang === 'ar'
+            ? `رفض توثيق الحرفي: ${modalState.target.businessName || modalState.target.user?.fullName || ''}`
+            : `Rejected KYC: ${modalState.target.businessName || ''}`
+        );
+      } else if (modalState.type === 'toggle_wilaya') {
+        await toggleWilaya(modalState.target.code, token);
+        pushAudit(
+          lang === 'ar'
+            ? `${modalState.target.isActive ? 'تعطيل' : 'تفعيل'} ولاية ${formatWilayaName(modalState.target, lang)}`
+            : `Toggled wilaya ${modalState.target.code}`
+        );
+      }
+      setModalState({ open: false, type: null });
+      setReasonInput('');
       loadAllData();
     } catch (err: any) {
-      alert(err.message || (lang === 'ar' ? 'خطأ أثناء مراجعة التوثيق' : lang === 'fr' ? 'Erreur lors de la validation KYC' : 'Error reviewing KYC'));
+      alert(err.message || 'Action failed');
     } finally {
-      setActionLoadingId(null);
+      setActionLoading(false);
     }
   };
 
-  const handleSlipReview = async (txId: string, action: 'APPROVE' | 'REJECT') => {
+  const handleSlipAction = async (txId: string, action: 'APPROVE' | 'REJECT') => {
     const token = localStorage.getItem('eqdili_token');
     if (!token) return;
-
-    setActionLoadingId(txId);
+    setActionLoading(true);
     try {
       await reviewSlip(txId, { action }, token);
+      pushAudit(
+        lang === 'ar'
+          ? `${action === 'APPROVE' ? 'اعتماد' : 'رفض'} إيصال بريدي موب #${txId.slice(0, 6)}`
+          : `${action} slip #${txId.slice(0, 6)}`
+      );
       loadAllData();
     } catch (err: any) {
-      alert(err.message || (lang === 'ar' ? 'خطأ أثناء مراجعة الإيصال' : lang === 'fr' ? 'Erreur lors de la validation du reçu' : 'Error reviewing receipt'));
+      alert(err.message || 'Slip review failed');
     } finally {
-      setActionLoadingId(null);
+      setActionLoading(false);
     }
   };
 
-  const handleToggleWilaya = async (code: number) => {
-    const token = localStorage.getItem('eqdili_token');
-    if (!token) return;
+  const filteredWilayas = wilayas.filter((w) => {
+    const q = wilayaSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      formatWilayaName(w, lang).toLowerCase().includes(q) ||
+      String(w.code).includes(q)
+    );
+  });
 
-    setActionLoadingId(code);
-    try {
-      await toggleWilaya(code, token);
-      loadAllData();
-    } catch (err: any) {
-      alert(err.message || (lang === 'ar' ? 'خطأ أثناء تغيير حالة الولاية' : lang === 'fr' ? 'Erreur lors du changement de statut de la wilaya' : 'Error toggling wilaya status'));
-    } finally {
-      setActionLoadingId(null);
-    }
-  };
+  const pendingSlipsCount = slips.filter((s) => s.status === 'PENDING').length;
 
   return (
-    <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-10">
-      {/* Admin Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8">
-        <div>
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-6 h-6 text-secondary" />
-            <h1 className="text-2xl sm:text-3xl font-black text-primary">
-              {lang === 'ar' ? 'لوحة إدارة منصة اقضيلي' : lang === 'fr' ? 'Console d’Administration Eqdili' : 'Eqdili Administration Console'}
-            </h1>
+    <AdminShell
+      lang={lang}
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      pendingKycCount={pendingKyc.length}
+      pendingSlipsCount={pendingSlipsCount}
+    >
+      {/* Compact Stats Row */}
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="bg-surface-container-lowest rounded-xl p-4 elevation-1 border border-border-subtle">
+            <span className="text-[11px] font-semibold text-text-tertiary">
+              {lang === 'ar' ? 'المستخدمون' : 'Users'}
+            </span>
+            <p className="text-xl font-bold text-primary mt-1 font-mono">{stats.totalUsers ?? 0}</p>
           </div>
-          <p className="text-xs sm:text-sm text-text-secondary mt-1">
-            {lang === 'ar'
-              ? 'مراقبة التوثيق البيومتري (KYC)، تسوية مدفوعات بريدي موب، وتفعيل الولايات.'
-              : lang === 'fr'
-              ? 'Validation KYC, validation des virements BaridiMob et gestion des 58 Wilayas.'
-              : 'Biometric KYC verification, BaridiMob payment settlements, and 58 Wilayas management.'}
-          </p>
+          <div className="bg-surface-container-lowest rounded-xl p-4 elevation-1 border border-border-subtle">
+            <span className="text-[11px] font-semibold text-text-tertiary">
+              {lang === 'ar' ? 'الحرفيون' : 'Pros'}
+            </span>
+            <p className="text-xl font-bold text-primary mt-1 font-mono">{stats.totalPros ?? 0}</p>
+          </div>
+          <div className="bg-surface-container-lowest rounded-xl p-4 elevation-1 border border-border-subtle">
+            <span className="text-[11px] font-semibold text-text-tertiary">
+              {lang === 'ar' ? 'طلبات الخدمة' : 'Requests'}
+            </span>
+            <p className="text-xl font-bold text-primary mt-1 font-mono">{stats.totalRequests ?? 0}</p>
+          </div>
+          <div className="bg-surface-container-lowest rounded-xl p-4 elevation-1 border border-border-subtle">
+            <span className="text-[11px] font-semibold text-text-tertiary">
+              {lang === 'ar' ? 'العروض' : 'Quotes'}
+            </span>
+            <p className="text-xl font-bold text-primary mt-1 font-mono">{stats.totalQuotes ?? 0}</p>
+          </div>
+          <div className="bg-surface-container-lowest rounded-xl p-4 elevation-1 border border-border-subtle">
+            <span className="text-[11px] font-semibold text-text-tertiary">
+              {lang === 'ar' ? 'بانتظار KYC' : 'Pending KYC'}
+            </span>
+            <p className="text-xl font-bold text-amberTrust mt-1 font-mono">{pendingKyc.length}</p>
+          </div>
+          <div className="bg-surface-container-lowest rounded-xl p-4 elevation-1 border border-border-subtle">
+            <span className="text-[11px] font-semibold text-text-tertiary">
+              {lang === 'ar' ? 'الولايات النشطة' : 'Active Wilayas'}
+            </span>
+            <p className="text-xl font-bold text-secondary mt-1 font-mono">
+              {wilayas.filter((w) => w.isActive).length}
+            </p>
+          </div>
         </div>
-
-        <button
-          type="button"
-          onClick={loadAllData}
-          className="px-4 py-2 rounded-full border border-border-strong text-xs font-bold text-text-secondary hover:bg-surface-subtle transition-all flex items-center gap-1.5 cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>{lang === 'ar' ? 'تحديث البيانات' : lang === 'fr' ? 'Actualiser' : 'Refresh'}</span>
-        </button>
-      </div>
+      )}
 
       {error && (
-        <div className="mb-6 p-4 rounded-2xl bg-red-50 text-red-700 text-xs border border-red-200 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+        <div className="p-4 rounded-xl bg-error-container text-on-error-container text-xs font-semibold flex items-center justify-between gap-3">
           <span>{error}</span>
+          <button
+            type="button"
+            onClick={loadAllData}
+            className="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary cursor-pointer"
+          >
+            {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+          </button>
         </div>
       )}
 
-      {/* KPI Stats Grid */}
-      {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
-          <div className="p-4 rounded-2xl bg-white border border-border-subtle shadow-xs">
-            <span className="text-[11px] font-bold text-text-tertiary uppercase">
-              {lang === 'ar' ? 'المستخدمين' : lang === 'fr' ? 'Total Users' : 'Total Users'}
-            </span>
-            <p className="text-xl font-black text-primary mt-1 font-mono">{stats.totalUsers}</p>
-          </div>
-          <div className="p-4 rounded-2xl bg-white border border-border-subtle shadow-xs">
-            <span className="text-[11px] font-bold text-text-tertiary uppercase">
-              {lang === 'ar' ? 'الحرفيون' : lang === 'fr' ? 'Artisans Pro' : 'Pro Artisans'}
-            </span>
-            <p className="text-xl font-black text-primary mt-1 font-mono">{stats.totalPros}</p>
-          </div>
-          <div className="p-4 rounded-2xl bg-white border border-border-subtle shadow-xs">
-            <span className="text-[11px] font-bold text-text-tertiary uppercase">
-              {lang === 'ar' ? 'توثيق معتمد' : lang === 'fr' ? 'KYC Approuvés' : 'Approved KYC'}
-            </span>
-            <p className="text-xl font-black text-secondary mt-1 font-mono">{stats.approvedPros}</p>
-          </div>
-          <div className="p-4 rounded-2xl bg-white border border-border-subtle shadow-xs">
-            <span className="text-[11px] font-bold text-text-tertiary uppercase">
-              {lang === 'ar' ? 'الطلبات' : lang === 'fr' ? 'Demandes' : 'Requests'}
-            </span>
-            <p className="text-xl font-black text-primary mt-1 font-mono">{stats.totalRequests}</p>
-          </div>
-          <div className="p-4 rounded-2xl bg-white border border-border-subtle shadow-xs">
-            <span className="text-[11px] font-bold text-text-tertiary uppercase">
-              {lang === 'ar' ? 'العروض' : lang === 'fr' ? 'Devis Envoyés' : 'Quotes Sent'}
-            </span>
-            <p className="text-xl font-black text-primary mt-1 font-mono">{stats.totalQuotes}</p>
-          </div>
-          <div className="p-4 rounded-2xl bg-white border border-border-subtle shadow-xs">
-            <span className="text-[11px] font-bold text-text-tertiary uppercase">
-              {lang === 'ar' ? 'الولايات المفعلة' : lang === 'fr' ? 'Wilayas Actives' : 'Active Wilayas'}
-            </span>
-            <p className="text-xl font-black text-primary mt-1 font-mono">{stats.activeWilayas} / 58</p>
-          </div>
-        </div>
-      )}
-
-      {/* Tab Navigation */}
-      <div className="flex border-b border-border-subtle mb-6 gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('kyc')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'kyc'
-              ? 'border-secondary text-secondary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          <span>{lang === 'ar' ? 'توثيق الهوية البيومترية' : lang === 'fr' ? 'Dossiers KYC' : 'KYC Verification'}</span>
-          {pendingKyc.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-              {pendingKyc.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('slips')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'slips'
-              ? 'border-secondary text-secondary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <Building className="w-4 h-4" />
-          <span>{lang === 'ar' ? 'إيصالات بريدي موب' : lang === 'fr' ? 'Reçus BaridiMob' : 'BaridiMob Slips'}</span>
-          {slips.filter((s) => s.status === 'PENDING').length > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
-              {slips.filter((s) => s.status === 'PENDING').length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('wilayas')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'wilayas'
-              ? 'border-secondary text-secondary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <MapPin className="w-4 h-4" />
-          <span>{lang === 'ar' ? 'إدارة 58 ولاية' : lang === 'fr' ? 'Wilayas & Expansion' : '58 Wilayas & Expansion'}</span>
-        </button>
-      </div>
-
-      {loading ? (
-        <div className="py-20 text-center">
-          <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-3" />
-          <p className="text-text-secondary text-xs">
-            {lang === 'ar' ? 'جاري تحميل البيانات الإدارية...' : lang === 'fr' ? 'Chargement des données administratives...' : 'Loading administrative data...'}
-          </p>
-        </div>
-      ) : (
-        <>
-          {/* TAB 1: KYC REVIEWS */}
+      {/* Main 8+4 Grid (Stitch 12) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* 8-col Main Operations Queue */}
+        <section className="xl:col-span-8 bg-surface-container-lowest rounded-xl p-5 sm:p-6 elevation-1 space-y-5">
           {activeTab === 'kyc' && (
-            <div>
-              {pendingKyc.length === 0 ? (
-                <div className="p-12 text-center bg-white rounded-3xl border border-border-subtle">
-                  <Check className="w-10 h-10 text-secondary mx-auto mb-2" />
-                  <p className="text-sm font-bold text-primary">
-                    {lang === 'ar' ? 'لا توجد طلبات توثيق معلقة حالياً' : lang === 'fr' ? 'Aucun dossier KYC en attente' : 'No pending KYC verification requests'}
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border-subtle">
+                <div>
+                  <h1 className="text-xl font-bold text-primary">
+                    {lang === 'ar'
+                      ? 'طابور مراجعة توثيق الحرفيين (KYC)'
+                      : lang === 'fr'
+                      ? 'File de validation KYC des artisans'
+                      : 'Artisan KYC Review Queue'}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-text-secondary mt-1">
+                    {lang === 'ar'
+                      ? 'مراجعة بطاقات التعريف البيومترية وتأكيد أهلية الحرفيين قبل تفعيل الحساب.'
+                      : 'Inspect biometric ID cards before approving artisan accounts.'}
                   </p>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {pendingKyc.map((pro) => (
-                    <div key={pro.id} className="p-6 rounded-3xl bg-white border border-border-subtle shadow-sm flex flex-col justify-between gap-5">
-                      <div>
-                        <div className="flex items-center justify-between mb-3">
-                          <div>
-                            <h3 className="text-base font-bold text-primary">{pro.user?.fullName}</h3>
-                            <p className="text-xs text-text-tertiary font-mono">{pro.user?.phoneNumber}</p>
-                          </div>
-                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                            pro.kycStatus === 'PENDING' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'
-                          }`}>
-                            {pro.kycStatus}
-                          </span>
-                        </div>
+                <button
+                  type="button"
+                  onClick={loadAllData}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-surface-subtle hover:bg-surface-container-high text-xs font-semibold text-primary flex items-center gap-1.5 self-start cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">refresh</span>
+                  <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+                </button>
+              </div>
 
-                        <div className="p-3 rounded-2xl bg-surface-warm text-xs flex flex-col gap-1 mb-4">
-                          <div className="flex justify-between">
-                            <span className="text-text-tertiary">{lang === 'ar' ? 'النشاط:' : lang === 'fr' ? 'Activité :' : 'Trade:'}</span>
-                            <span className="font-bold text-primary">{pro.businessName}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-text-tertiary">{lang === 'ar' ? 'البلدية:' : lang === 'fr' ? 'Commune :' : 'Commune:'}</span>
-                            <span className="font-bold text-primary">
-                              {formatCommuneName(pro.commune, lang)} ({formatWilayaName(pro.wilaya, lang)})
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-text-tertiary">{lang === 'ar' ? 'رقم التعريف الوطني:' : lang === 'fr' ? 'NIN (18 chiffres) :' : 'NIN (18 digits):'}</span>
-                            <span className="font-mono font-bold text-secondary">{pro.kycNinNumber || 'Non renseigné'}</span>
-                          </div>
-                        </div>
-
-                        {/* ID Document Previews */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                          {pro.kycIdCardFrontUrl && (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImage(getFileUrl(pro.kycIdCardFrontUrl))}
-                              className="p-2 rounded-xl border border-border-subtle hover:border-secondary flex flex-col items-center gap-1 text-[11px] cursor-pointer"
-                            >
-                              <img src={getFileUrl(pro.kycIdCardFrontUrl)} alt="CNI Recto" className="w-full h-16 object-cover rounded-lg" />
-                              <span className="font-bold text-text-secondary">CNI Recto 🔍</span>
-                            </button>
-                          )}
-                          {pro.kycIdCardBackUrl && (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImage(getFileUrl(pro.kycIdCardBackUrl))}
-                              className="p-2 rounded-xl border border-border-subtle hover:border-secondary flex flex-col items-center gap-1 text-[11px] cursor-pointer"
-                            >
-                              <img src={getFileUrl(pro.kycIdCardBackUrl)} alt="CNI Verso" className="w-full h-16 object-cover rounded-lg" />
-                              <span className="font-bold text-text-secondary">CNI Verso 🔍</span>
-                            </button>
-                          )}
-                          {pro.kycArtisanCardUrl && (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImage(getFileUrl(pro.kycArtisanCardUrl))}
-                              className="p-2 rounded-xl border border-border-subtle hover:border-secondary flex flex-col items-center gap-1 text-[11px] cursor-pointer"
-                            >
-                              <img src={getFileUrl(pro.kycArtisanCardUrl)} alt="Carte Artisan" className="w-full h-16 object-cover rounded-lg" />
-                              <span className="font-bold text-text-secondary">Carte CAM 🔍</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Action Buttons */}
-                      <div className="flex items-center gap-3 pt-3 border-t border-border-subtle">
-                        <button
-                          type="button"
-                          disabled={actionLoadingId === pro.id}
-                          onClick={() => handleKycReview(pro.id, 'REJECTED')}
-                          className="flex-1 py-2.5 rounded-full border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                          <span>{lang === 'ar' ? 'رفض' : lang === 'fr' ? 'Rejeter' : 'Reject'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={actionLoadingId === pro.id}
-                          onClick={() => handleKycReview(pro.id, 'APPROVED')}
-                          className="flex-1 py-2.5 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                        >
-                          <Check className="w-4 h-4" />
-                          <span>{lang === 'ar' ? 'اعتماد الحرفي' : lang === 'fr' ? 'Valider & Approuver' : 'Validate & Approve'}</span>
-                        </button>
-                      </div>
+              {loading ? (
+                <div className="space-y-3">
+                  {[1, 2].map((i) => (
+                    <div key={i} className="rounded-xl border border-border-subtle p-5 animate-pulse space-y-3">
+                      <div className="h-5 w-48 bg-surface-container-high rounded" />
+                      <div className="h-4 w-72 bg-surface-container-low rounded" />
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 2: BARIDIMOB SLIPS */}
-          {activeTab === 'slips' && (
-            <div>
-              {slips.length === 0 ? (
-                <div className="p-12 text-center bg-white rounded-3xl border border-border-subtle">
-                  <Check className="w-10 h-10 text-secondary mx-auto mb-2" />
-                  <p className="text-sm font-bold text-primary">
-                    {lang === 'ar' ? 'لا توجد إيصالات بريدي موب مسجلة' : lang === 'fr' ? 'Aucun virement BaridiMob' : 'No BaridiMob receipts registered'}
+              ) : pendingKyc.length === 0 ? (
+                <div className="py-12 px-6 rounded-xl bg-surface-subtle text-center">
+                  <span className="material-symbols-outlined text-[40px] text-secondary mb-2">task_alt</span>
+                  <h3 className="text-base font-bold text-primary">
+                    {lang === 'ar' ? 'لا توجد طلبات توثيق معلقة حالياً' : 'No pending KYC requests'}
+                  </h3>
+                  <p className="text-xs text-text-secondary mt-1">
+                    {lang === 'ar' ? 'تمت مراجعة جميع ملفات الحرفيين.' : 'All artisan submissions have been reviewed.'}
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {slips.map((tx) => (
-                    <div key={tx.id} className="p-6 rounded-3xl bg-white border border-border-subtle shadow-sm flex flex-col justify-between gap-5">
-                      <div>
-                        <div className="flex items-center justify-between mb-3">
-                          <div>
-                            <h3 className="text-base font-bold text-primary">{tx.pro?.user?.fullName}</h3>
-                            <p className="text-xs text-text-tertiary font-mono">{tx.pro?.user?.phoneNumber}</p>
-                          </div>
-                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                            tx.status === 'COMPLETED' ? 'bg-green-100 text-green-800' :
-                            tx.status === 'PENDING' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'
-                          }`}>
-                            {tx.status}
-                          </span>
-                        </div>
+                <div className="space-y-4">
+                  {pendingKyc.map((item) => {
+                    const name = item.businessName || item.user?.fullName || 'Artisan';
+                    const phone = item.user?.phoneNumber || '';
+                    const loc = item.commune
+                      ? `${formatWilayaName(item.wilaya, lang)} — ${formatCommuneName(item.commune, lang)}`
+                      : item.wilayaCode
+                      ? `${lang === 'ar' ? 'ولاية' : 'Wilaya'} ${item.wilayaCode}`
+                      : '';
 
-                        <div className="p-3.5 rounded-2xl bg-surface-warm text-xs flex flex-col gap-1.5 mb-4">
-                          <div className="flex justify-between">
-                            <span className="text-text-tertiary">{lang === 'ar' ? 'المبلغ المحول:' : lang === 'fr' ? 'Montant viré :' : 'Transferred Amount:'}</span>
-                            <span className="font-bold text-primary font-mono">{tx.amountDzd} DZD</span>
+                    return (
+                      <article
+                        key={item.id || item.proId}
+                        className="rounded-xl border border-border-subtle bg-surface-canvas p-5 transition-all hover:border-outline-variant"
+                      >
+                        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="text-base font-bold text-text-primary">{name}</h2>
+                              {phone && (
+                                <span className="text-xs text-text-tertiary font-mono" dir="ltr">
+                                  {phone}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-4 text-text-secondary text-xs">
+                              {loc && (
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="material-symbols-outlined text-[16px] text-primary-container">
+                                    location_on
+                                  </span>
+                                  <span>{loc}</span>
+                                </span>
+                              )}
+                              {item.ninNumber && (
+                                <span className="font-mono">NIN: {item.ninNumber}</span>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-text-tertiary">{lang === 'ar' ? 'النقاط المستحقة:' : lang === 'fr' ? 'Points à créditer :' : 'Credits to Add:'}</span>
-                            <span className="font-bold text-secondary font-mono">+{tx.creditsDelta} points</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-text-tertiary">{lang === 'ar' ? 'تاريخ الإرسال:' : lang === 'fr' ? 'Date de soumission :' : 'Submission Date:'}</span>
-                            <span className="font-mono text-text-tertiary">{new Date(tx.createdAt).toLocaleString()}</span>
-                          </div>
-                        </div>
 
-                        {/* Slip Image Thumbnail */}
-                        {tx.proofImageUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewImage(getFileUrl(tx.proofImageUrl))}
-                            className="w-full p-2 rounded-2xl border border-border-subtle hover:border-secondary flex items-center gap-3 text-xs cursor-pointer"
-                          >
-                            <img src={getFileUrl(tx.proofImageUrl)} alt="Reçu" className="w-16 h-16 object-cover rounded-xl shrink-0" />
-                            <div className="flex flex-col text-left rtl:text-right">
-                              <span className="font-bold text-primary flex items-center gap-1">
-                                <span>{lang === 'ar' ? 'عرض إيصال بريدي موب' : lang === 'fr' ? 'Voir le reçu BaridiMob' : 'View BaridiMob Slip'}</span>
-                                <ExternalLink className="w-3.5 h-3.5 text-secondary" />
-                              </span>
-                              <span className="text-[11px] text-text-tertiary">
-                                {lang === 'ar' ? 'اضغط للتكبير والتحقق من رقم الحساب' : lang === 'fr' ? 'Cliquez pour agrandir et vérifier le RIP' : 'Click to enlarge and verify RIP'}
+                          {/* Privacy-safe masked thumbnails */}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="relative w-20 h-14 rounded-lg overflow-hidden border border-border-subtle bg-surface-subtle">
+                              {item.idCardFrontUrl && (
+                                <img
+                                  src={getFileUrl(item.idCardFrontUrl)}
+                                  alt="ID Front"
+                                  className="w-full h-full object-cover blur-[2px]"
+                                />
+                              )}
+                              <span className="absolute inset-0 bg-forest-dark/45 flex items-center justify-center text-on-primary text-[11px] font-semibold">
+                                {lang === 'ar' ? 'الوجه' : 'Recto'}
                               </span>
                             </div>
+                            <div className="relative w-20 h-14 rounded-lg overflow-hidden border border-border-subtle bg-surface-subtle">
+                              {item.idCardBackUrl && (
+                                <img
+                                  src={getFileUrl(item.idCardBackUrl)}
+                                  alt="ID Back"
+                                  className="w-full h-full object-cover blur-[2px]"
+                                />
+                              )}
+                              <span className="absolute inset-0 bg-forest-dark/45 flex items-center justify-center text-on-primary text-[11px] font-semibold">
+                                {lang === 'ar' ? 'الظهر' : 'Verso'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 pt-4 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setModalState({ open: true, type: 'inspect', target: item })}
+                            className="min-h-[42px] px-4 rounded-lg border border-primary-container text-primary-container hover:bg-surface-tint-teal text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">visibility</span>
+                            <span>{lang === 'ar' ? 'معاينة' : 'Inspecter'}</span>
                           </button>
-                        )}
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setModalState({ open: true, type: 'approve_kyc', target: item })}
+                              className="min-h-[42px] px-4 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                              <span>{lang === 'ar' ? 'قبول' : 'Approuver'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setModalState({ open: true, type: 'reject_kyc', target: item })}
+                              className="min-h-[42px] px-4 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">cancel</span>
+                              <span>{lang === 'ar' ? 'رفض مع السبب' : 'Rejeter'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTab === 'slips' && (
+            <>
+              <div className="pb-4 border-b border-border-subtle">
+                <h1 className="text-xl font-bold text-primary">
+                  {lang === 'ar' ? 'مراجعة إيصالات بريدي موب (BaridiMob)' : 'Validation des reçus BaridiMob'}
+                </h1>
+                <p className="text-xs sm:text-sm text-text-secondary mt-1">
+                  {lang === 'ar'
+                    ? 'التحقق من وصول التحويلات البريدية واعتماد شحن نقاط الحرفيين.'
+                    : 'Vérifiez les justificatifs de virement avant de créditer les artisans.'}
+                </p>
+              </div>
+
+              {slips.length === 0 ? (
+                <div className="py-12 px-6 rounded-xl bg-surface-subtle text-center">
+                  <span className="material-symbols-outlined text-[40px] text-secondary mb-2">receipt_long</span>
+                  <p className="text-sm font-bold text-primary">
+                    {lang === 'ar' ? 'لا توجد إيصالات بانتظار المراجعة' : 'Aucun reçu en attente'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {slips.map((slip) => (
+                    <article
+                      key={slip.id}
+                      className="rounded-xl border border-border-subtle bg-surface-canvas p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base font-bold text-primary">
+                            {slip.pro?.businessName || slip.pro?.user?.fullName || 'Artisan'}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-amber-bg text-on-tertiary-fixed-variant text-xs font-semibold">
+                            {slip.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-text-secondary">
+                          {Number(slip.amountDzd || 0).toLocaleString()} DZD • +{slip.amountCredits} {t.points}
+                        </p>
+                        {slip.notes && <p className="text-xs text-text-tertiary">{slip.notes}</p>}
                       </div>
 
-                      {tx.status === 'PENDING' && (
-                        <div className="flex items-center gap-3 pt-3 border-t border-border-subtle">
-                          <button
-                            type="button"
-                            disabled={actionLoadingId === tx.id}
-                            onClick={() => handleSlipReview(tx.id, 'REJECT')}
-                            className="flex-1 py-2.5 rounded-full border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {slip.proofImageUrl && (
+                          <a
+                            href={getFileUrl(slip.proofImageUrl)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="min-h-[40px] px-3 rounded-lg border border-primary-container text-primary-container text-xs font-semibold inline-flex items-center gap-1"
                           >
-                            {lang === 'ar' ? 'رفض' : lang === 'fr' ? 'Rejeter' : 'Reject'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={actionLoadingId === tx.id}
-                            onClick={() => handleSlipReview(tx.id, 'APPROVE')}
-                            className="flex-1 py-2.5 rounded-full bg-secondary hover:bg-brand-emerald text-white text-xs font-bold transition-all disabled:opacity-50 shadow-sm cursor-pointer"
-                          >
-                            {lang === 'ar' ? 'تأكيد وشحن الرصيد' : lang === 'fr' ? 'Valider & Créditer' : 'Validate & Credit'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                            <span className="material-symbols-outlined text-[16px]">visibility</span>
+                            <span>{lang === 'ar' ? 'عرض الوصل' : 'Voir'}</span>
+                          </a>
+                        )}
+                        {slip.status === 'PENDING' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={actionLoading}
+                              onClick={() => handleSlipAction(slip.id, 'APPROVE')}
+                              className="min-h-[40px] px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold cursor-pointer"
+                            >
+                              {lang === 'ar' ? 'اعتماد' : 'Approuver'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actionLoading}
+                              onClick={() => handleSlipAction(slip.id, 'REJECT')}
+                              className="min-h-[40px] px-4 rounded-lg bg-error-container text-on-error-container text-xs font-semibold cursor-pointer"
+                            >
+                              {lang === 'ar' ? 'رفض' : 'Rejeter'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </article>
                   ))}
                 </div>
               )}
-            </div>
+            </>
           )}
 
-          {/* TAB 3: WILAYAS & EXPANSION */}
           {activeTab === 'wilayas' && (
-            <div className="bg-white rounded-3xl border border-border-subtle overflow-hidden">
-              <div className="p-4 bg-surface-warm border-b border-border-subtle flex items-center justify-between text-xs text-text-secondary">
-                <span>
+            <div className="space-y-4">
+              <div className="pb-3 border-b border-border-subtle">
+                <h1 className="text-xl font-bold text-primary">
+                  {lang === 'ar' ? 'إدارة الولايات النشطة (58 ولاية)' : 'Gestion des 58 Wilayas'}
+                </h1>
+                <p className="text-xs sm:text-sm text-text-secondary mt-1">
                   {lang === 'ar'
-                    ? 'قاعدة معمارية: لا يتم كتابة رمز الولاية برمجياً. التفعيل يتم حصرياً عبر العمود is_active في قاعدة البيانات.'
-                    : lang === 'fr'
-                    ? 'Règle d’architecture : Aucun wilaya_code en dur. L’activation se fait via la colonne is_active.'
-                    : 'Architecture invariant: No hardcoded wilaya_code. Activation is controlled strictly by is_active.'}
-                </span>
-                <span className="font-bold text-primary font-mono">
-                  {wilayas.filter((w) => w.isActive).length} / 58 {lang === 'ar' ? 'مفعلة' : lang === 'fr' ? 'Actives' : 'Active'}
-                </span>
+                    ? 'تتحكم قاعدة البيانات في الولايات المتوفرة للزبائن والحرفيين.'
+                    : 'Activez ou désactivez les wilayas directement en base de données.'}
+                </p>
               </div>
-              <div className="divide-y divide-border-subtle max-h-[600px] overflow-y-auto">
-                {wilayas.map((w) => (
-                  <div key={w.code} className="p-4 flex items-center justify-between text-xs hover:bg-surface-subtle/50 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <span className="w-8 h-8 rounded-xl bg-surface-subtle flex items-center justify-center font-mono font-bold text-primary">
-                        {String(w.code).padStart(2, '0')}
-                      </span>
-                      <div>
-                        <div className="font-bold text-primary flex items-center gap-2">
-                          <span>{formatWilayaName(w, lang)}</span>
-                          {lang !== 'ar' && w.nameAr && <span className="text-text-tertiary font-normal">({w.nameAr})</span>}
-                          {lang === 'ar' && w.nameFr && <span className="text-text-tertiary font-normal">({w.nameFr})</span>}
-                        </div>
-                        <span className="text-[11px] text-text-tertiary">
-                          {w._count?.communes || 0} {lang === 'ar' ? 'بلدية' : lang === 'fr' ? 'communes' : 'communes'} • {w._count?.proProfiles || 0} {lang === 'ar' ? 'حرفي مسجل' : lang === 'fr' ? 'artisans inscrits' : 'registered pros'}
-                        </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[520px] overflow-y-auto">
+                {filteredWilayas.map((w) => (
+                  <div
+                    key={w.code}
+                    className="p-3.5 rounded-lg border border-border-subtle flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="text-sm font-bold text-text-primary">{formatWilayaName(w, lang)}</div>
+                      <div className={`text-xs font-mono ${w.isActive ? 'text-secondary' : 'text-text-tertiary'}`}>
+                        is_active: {String(Boolean(w.isActive))}
                       </div>
                     </div>
-
                     <button
                       type="button"
-                      disabled={actionLoadingId === w.code}
-                      onClick={() => handleToggleWilaya(w.code)}
-                      className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        w.isActive
-                          ? 'bg-secondary text-white hover:bg-red-600'
-                          : 'bg-surface-subtle text-text-tertiary hover:bg-secondary hover:text-white'
-                      }`}
+                      role="switch"
+                      aria-checked={Boolean(w.isActive)}
+                      onClick={() => setModalState({ open: true, type: 'toggle_wilaya', target: w })}
+                      className="min-w-[48px] min-h-[40px] flex items-center justify-center cursor-pointer"
                     >
-                      {actionLoadingId === w.code ? (
-                        <div className="animate-spin w-3 h-3 border border-current border-t-transparent rounded-full" />
-                      ) : (
-                        <span>
-                          {w.isActive
-                            ? (lang === 'ar' ? 'مفعلة (تعطيل)' : lang === 'fr' ? 'Active (Désactiver)' : 'Active (Disable)')
-                            : (lang === 'ar' ? 'معطلة (تفعيل)' : lang === 'fr' ? 'Inactive (Activer)' : 'Inactive (Enable)')}
-                        </span>
-                      )}
+                      <span
+                        className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-all ${
+                          w.isActive
+                            ? 'bg-secondary justify-start'
+                            : 'bg-surface-container-highest justify-end'
+                        }`}
+                      >
+                        <span className="w-5 h-5 rounded-full bg-on-primary shadow-sm" />
+                      </span>
                     </button>
                   </div>
                 ))}
               </div>
             </div>
           )}
-        </>
-      )}
+        </section>
 
-      {/* Image Preview Modal */}
-      {previewImage && (
+        {/* 4-col Beside — Wilaya & Commune Availability Controls (Stitch 12) */}
+        <section className="xl:col-span-4 bg-surface-container-lowest rounded-xl p-5 elevation-1 flex flex-col gap-4">
+          <div>
+            <h2 className="text-base font-bold text-primary">
+              {lang === 'ar' ? 'إدارة توفر الولايات' : 'Disponibilité des Wilayas'}
+            </h2>
+            <p className="text-xs text-text-secondary mt-1">
+              {lang === 'ar' ? 'تحديث حالة التفعيل (is_active) في قاعدة البيانات.' : 'Mise à jour de is_active en base.'}
+            </p>
+          </div>
+
+          <div className="relative">
+            <span className="material-symbols-outlined text-[20px] text-text-secondary absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none">
+              search
+            </span>
+            <input
+              type="search"
+              value={wilayaSearch}
+              onChange={(e) => setWilayaSearch(e.target.value)}
+              placeholder={lang === 'ar' ? 'ابحث عن ولاية...' : 'Rechercher une wilaya...'}
+              className="w-full min-h-[42px] ps-10 pe-4 rounded-lg border border-border-subtle bg-surface-canvas text-xs text-text-primary placeholder:text-text-tertiary outline-none focus:border-primary-container"
+            />
+          </div>
+
+          <div className="p-3 rounded-lg bg-amber-bg/60 border border-amber-star/30 flex items-start gap-2">
+            <span className="material-symbols-outlined text-[18px] text-on-tertiary-fixed-variant shrink-0 mt-0.5">
+              info
+            </span>
+            <p className="text-[11px] text-on-tertiary-fixed-variant">
+              {lang === 'ar'
+                ? 'يتطلب تغيير حالة التوفر تأكيداً صريحاً قبل تطبيقه على طلبات العملاء.'
+                : 'Le changement de disponibilité demande une confirmation explicite.'}
+            </p>
+          </div>
+
+          <div className="space-y-2.5 max-h-[420px] overflow-y-auto pe-1">
+            {filteredWilayas.map((w) => (
+              <div
+                key={w.code}
+                className="p-3 rounded-lg border border-border-subtle flex items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="text-sm font-bold text-text-primary">{formatWilayaName(w, lang)}</div>
+                  <div className={`text-[11px] font-mono ${w.isActive ? 'text-secondary' : 'text-text-tertiary'}`}>
+                    is_active: {String(Boolean(w.isActive))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(w.isActive)}
+                  onClick={() => setModalState({ open: true, type: 'toggle_wilaya', target: w })}
+                  className="min-w-[48px] min-h-[40px] flex items-center justify-center cursor-pointer"
+                >
+                  <span
+                    className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-all ${
+                      w.isActive
+                        ? 'bg-secondary justify-start'
+                        : 'bg-surface-container-highest justify-end'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-on-primary shadow-sm" />
+                  </span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Audit-History Strip */}
+      <section className="bg-surface-container-lowest rounded-xl p-5 elevation-1">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[20px] text-primary-container">history</span>
+            <h2 className="text-base font-bold text-primary">
+              {lang === 'ar' ? 'سجل التدقيق والتغييرات' : 'Journal d’audit'}
+            </h2>
+          </div>
+          <span className="text-xs text-text-secondary">
+            {lang === 'ar' ? 'آخر العمليات المسجلة' : 'Actions récentes'}
+          </span>
+        </div>
+
+        {auditLogs.length === 0 ? (
+          <p className="text-xs text-text-tertiary">
+            {lang === 'ar'
+              ? 'ستظهر هنا العمليات الإدارية المنفذة خلال هذه الجلسة.'
+              : 'Les actions administratives effectuées apparaîtront ici.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {auditLogs.map((entry) => (
+              <div key={entry.id} className="p-3 rounded-lg bg-surface-tint-teal border border-secondary/20 flex items-start gap-2.5">
+                <span className="w-2 h-2 rounded-full bg-secondary mt-2 shrink-0" />
+                <div className="text-xs text-text-primary">
+                  <p className="font-semibold">{entry.text}</p>
+                  <span className="text-[11px] text-text-secondary">{entry.time}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Confirmation & Inspection Modal */}
+      {modalState.open && modalState.target && (
         <div
-          onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 cursor-pointer"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-forest-dark/50 flex items-center justify-center p-4"
         >
-          <div className="relative max-w-2xl max-h-[90vh] bg-white rounded-3xl overflow-hidden p-2">
-            <button
-              type="button"
-              onClick={() => setPreviewImage(null)}
-              className="absolute top-4 right-4 bg-black/60 text-white rounded-full p-2 hover:bg-black transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <img src={previewImage} alt="Document Agrandie" className="w-full h-auto max-h-[85vh] object-contain rounded-2xl" />
+          <div className="bg-surface-container-lowest rounded-xl max-w-lg w-full p-6 elevation-3 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-primary">
+                  {modalState.type === 'inspect'
+                    ? lang === 'ar' ? 'معاينة وثائق الحرفي' : 'Inspection KYC'
+                    : modalState.type === 'approve_kyc'
+                    ? lang === 'ar' ? 'تأكيد قبول الحرفي' : 'Confirmer l’approbation'
+                    : modalState.type === 'reject_kyc'
+                    ? lang === 'ar' ? 'رفض طلب التوثيق' : 'Rejeter le dossier KYC'
+                    : modalState.target.isActive
+                    ? lang === 'ar' ? `تعطيل ${formatWilayaName(modalState.target, lang)}؟` : 'Désactiver la wilaya ?'
+                    : lang === 'ar' ? `تفعيل ${formatWilayaName(modalState.target, lang)}؟` : 'Activer la wilaya ?'}
+                </h3>
+                <p className="text-xs text-text-secondary mt-1">
+                  {modalState.type === 'toggle_wilaya'
+                    ? modalState.target.isActive
+                      ? lang === 'ar' ? 'سيتم إيقاف استقبال الطلبات الجديدة في هذه الولاية.' : 'Les nouvelles demandes seront suspendues.'
+                      : lang === 'ar' ? 'سيتم فتح استقبال الطلبات الجديدة في هذه الولاية فوراً.' : 'Les nouvelles demandes seront ouvertes.'
+                    : modalState.target.businessName || modalState.target.user?.fullName || ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalState({ open: false, type: null })}
+                className="w-9 h-9 rounded-lg hover:bg-surface-container-low flex items-center justify-center text-text-secondary cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            {modalState.type === 'inspect' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-2.5 rounded-lg bg-surface-subtle border border-border-subtle space-y-1.5">
+                  <span className="text-xs font-semibold text-text-secondary">
+                    {lang === 'ar' ? 'الوجه الأمامي' : 'Recto'}
+                  </span>
+                  {modalState.target.idCardFrontUrl && (
+                    <img
+                      src={getFileUrl(modalState.target.idCardFrontUrl)}
+                      alt="Front ID"
+                      className="w-full h-36 object-cover rounded"
+                    />
+                  )}
+                </div>
+                <div className="p-2.5 rounded-lg bg-surface-subtle border border-border-subtle space-y-1.5">
+                  <span className="text-xs font-semibold text-text-secondary">
+                    {lang === 'ar' ? 'الوجه الخلفي' : 'Verso'}
+                  </span>
+                  {modalState.target.idCardBackUrl && (
+                    <img
+                      src={getFileUrl(modalState.target.idCardBackUrl)}
+                      alt="Back ID"
+                      className="w-full h-36 object-cover rounded"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {modalState.type === 'reject_kyc' && (
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-text-primary">
+                  {lang === 'ar' ? 'سبب الرفض المرسل للحرفي' : 'Motif du refus'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={reasonInput}
+                  onChange={(e) => setReasonInput(e.target.value)}
+                  placeholder={lang === 'ar' ? 'مثال: الصورة غير واضحة...' : 'Ex: Document illisible...'}
+                  className="w-full rounded-lg border border-border-subtle p-3 text-sm outline-none focus:border-primary-container"
+                />
+              </div>
+            )}
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalState({ open: false, type: null })}
+                className="min-h-[42px] px-4 rounded-lg border border-border-subtle text-text-primary hover:bg-surface-container-low text-xs font-semibold cursor-pointer"
+              >
+                {lang === 'ar' ? 'إغلاق' : 'Fermer'}
+              </button>
+              {modalState.type !== 'inspect' && (
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={handleConfirmModal}
+                  className={`min-h-[42px] px-5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                    modalState.type === 'reject_kyc'
+                      ? 'bg-error text-on-error'
+                      : 'bg-primary-container text-on-primary'
+                  }`}
+                >
+                  {actionLoading ? t.loading : lang === 'ar' ? 'تأكيد وتطبيق' : 'Confirmer'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
-    </div>
+    </AdminShell>
   );
 }
 
-export default function AdminPage() {
+export default function AdminDashboardPage() {
   return (
-    <Suspense fallback={<div className="py-24 text-center">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-[60vh] flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
       <AdminDashboardContent />
     </Suspense>
   );

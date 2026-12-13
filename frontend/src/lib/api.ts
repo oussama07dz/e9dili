@@ -112,7 +112,9 @@ export async function fetchRequestDetails(id: string, token?: string) {
   const res = await fetch(`${getApiBase()}/requests/${id}`, { headers });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to fetch request');
+    const err: any = new Error(errorData.message || 'Failed to fetch request');
+    err.status = res.status;
+    throw err;
   }
   return await res.json();
 }
@@ -183,18 +185,16 @@ export async function fetchBillingPacks() {
 }
 
 export async function fetchWallet(token: string) {
-  try {
-    const res = await fetch(`${getApiBase()}/billing/wallet`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      return { walletBalanceCredits: 100, transactions: [] };
-    }
-    return await res.json();
-  } catch (err) {
-    console.error('Error fetching wallet:', err);
-    return { walletBalanceCredits: 100, transactions: [] };
+  const res = await fetch(`${getApiBase()}/billing/wallet`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    const err: any = new Error(errorData.message || 'Failed to fetch wallet');
+    err.status = res.status;
+    throw err;
   }
+  return await res.json();
 }
 
 export async function createChargilyCheckout(packId: string, token: string) {
@@ -381,8 +381,53 @@ export async function toggleWilaya(code: number, token: string) {
   return await res.json();
 }
 
+// --- CHAT API ---
+export async function fetchChatRooms(token: string) {
+  const res = await fetch(`${getApiBase()}/chat/rooms`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    const err: any = new Error(errorData.message || 'Failed to fetch chat rooms');
+    err.status = res.status;
+    throw err;
+  }
+  return await res.json();
+}
+
+export async function fetchChatRoomMessages(roomId: string, token: string, limit = 50) {
+  const res = await fetch(`${getApiBase()}/chat/rooms/${roomId}/messages?limit=${limit}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    const err: any = new Error(errorData.message || 'Failed to load chat messages');
+    err.status = res.status;
+    throw err;
+  }
+  return await res.json();
+}
+
+export async function sendChatMessageRest(roomId: string, content: string, token: string) {
+  const res = await fetch(`${getApiBase()}/chat/rooms/${roomId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    const err: any = new Error(errorData.message || 'Failed to send message');
+    err.status = res.status;
+    throw err;
+  }
+  return await res.json();
+}
+
 // --- AUTH SESSION & COOKIE MANAGEMENT ---
-export function setAuthSession(token: string, user: any) {
+export function setAuthSession(token: string, user: any, silent = false) {
   if (typeof window !== 'undefined') {
     localStorage.setItem('eqdili_token', token);
     localStorage.setItem('eqdili_user', JSON.stringify(user));
@@ -390,18 +435,63 @@ export function setAuthSession(token: string, user: any) {
     const maxAge = 60 * 60 * 24 * 7;
     document.cookie = `eqdili_token=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Lax`;
     document.cookie = `eqdili_role=${encodeURIComponent(user?.role || 'CUSTOMER')}; path=/; max-age=${maxAge}; SameSite=Lax`;
-    window.dispatchEvent(new Event('auth-change'));
+    if (!silent) {
+      window.dispatchEvent(new Event('auth-change'));
+    }
   }
 }
 
-export function clearAuthSession() {
+export function clearAuthSession(silent = false) {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('eqdili_token');
     localStorage.removeItem('eqdili_user');
     document.cookie = 'eqdili_token=; path=/; max-age=0; SameSite=Lax';
     document.cookie = 'eqdili_role=; path=/; max-age=0; SameSite=Lax';
-    window.dispatchEvent(new Event('auth-change'));
+    if (!silent) {
+      window.dispatchEvent(new Event('auth-change'));
+    }
   }
+}
+
+export function getRoleHomePath(lang: string, role?: string | null): string {
+  if (role === 'PRO') return `/${lang}/pro`;
+  if (role === 'ADMIN') return `/${lang}/admin`;
+  return `/${lang}`;
+}
+
+export function resolveSafeRoleRedirect(
+  lang: string,
+  role?: string | null,
+  explicitRedirect?: string | null,
+): string {
+  const defaultHome = getRoleHomePath(lang, role);
+  if (!explicitRedirect || !explicitRedirect.startsWith('/') || explicitRedirect.startsWith('//')) {
+    return defaultHome;
+  }
+  const [rawPath] = explicitRedirect.split('?');
+  const segments = rawPath.split('/').filter(Boolean);
+  const hasLangPrefix = segments.length > 0 && ['ar', 'fr', 'en'].includes(segments[0]);
+  const subPath = hasLangPrefix ? segments.slice(1).join('/') : segments.join('/');
+
+  if (subPath === 'admin' || subPath.startsWith('admin/')) {
+    return role === 'ADMIN' ? explicitRedirect : defaultHome;
+  }
+  if (subPath === 'pro' || subPath.startsWith('pro/')) {
+    return role === 'PRO' || role === 'ADMIN' ? explicitRedirect : defaultHome;
+  }
+  if (subPath === 'chat' || subPath.startsWith('chat/')) {
+    return role === 'CUSTOMER' || role === 'PRO' ? explicitRedirect : defaultHome;
+  }
+  if (subPath === 'request/track' || subPath.startsWith('request/track/')) {
+    return role === 'CUSTOMER' || role === 'ADMIN' ? explicitRedirect : defaultHome;
+  }
+  if (subPath === 'request' || subPath.startsWith('request/')) {
+    return role === 'CUSTOMER' ? explicitRedirect : defaultHome;
+  }
+  if (subPath === 'auth/login' || subPath === 'auth/register') {
+    return defaultHome;
+  }
+  return hasLangPrefix ? explicitRedirect : defaultHome;
 }
 
 // --- AUTH API ---
@@ -479,7 +569,10 @@ export async function fetchCurrentUser(token: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    throw new Error('Failed to fetch user profile');
+    const errorData = await res.json().catch(() => ({}));
+    const err: any = new Error(errorData.message || 'Failed to fetch user profile');
+    err.status = res.status;
+    throw err;
   }
   return await res.json();
 }

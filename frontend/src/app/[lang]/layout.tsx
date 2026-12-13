@@ -15,9 +15,15 @@ export default async function LangLayout({
   const isRtl = isRtlLang(lang);
 
   return (
-    <div dir="ltr" data-lang={lang} className={`min-h-screen flex flex-col ${lang === 'ar' ? 'font-cairo' : 'font-inter'}`}>
+    <div
+      dir={isRtl ? 'rtl' : 'ltr'}
+      data-lang={lang}
+      className={`min-h-screen flex flex-col bg-surface text-on-surface ${
+        lang === 'ar' ? 'font-arabic' : 'font-inter'
+      }`}
+    >
       <Header lang={lang} />
-      <div className="flex-1 pt-16">
+      <div className="flex-1 flex flex-col">
         {children}
       </div>
       <Footer lang={lang} />

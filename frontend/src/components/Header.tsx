@@ -3,31 +3,27 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { translations, Language } from '@/lib/translations';
+import { translations, Language, formatWilayaName } from '@/lib/translations';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
-import { getFileUrl, clearAuthSession } from '@/lib/api';
+import { getFileUrl, clearAuthSession, fetchWilayas } from '@/lib/api';
+import { EqdiliMark } from './EqdiliMark';
 import AuthModal from './AuthModal';
 import {
-  Globe,
-  Wrench,
   Download,
-  LogIn,
-  UserCheck,
-  Shield,
   User,
   LogOut,
   ChevronDown,
-  Menu,
-  X,
   PlusCircle,
   ClipboardList,
   Wallet,
   Settings,
   ShieldAlert,
+  Wrench,
+  MapPin,
 } from 'lucide-react';
 
 export default function Header({ lang }: { lang: Language }) {
-  const t = translations[lang] || translations.fr;
+  const t = translations[lang] || translations.ar;
   const pathname = usePathname();
   const router = useRouter();
   const { isInstallable, triggerInstall } = usePwaInstall();
@@ -35,16 +31,19 @@ export default function Header({ lang }: { lang: Language }) {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeWilayaLabel, setActiveWilayaLabel] = useState<string>(
+    lang === 'ar' ? 'ولاية بسكرة' : lang === 'fr' ? 'Wilaya de Biskra' : 'Biskra Wilaya'
+  );
   const menuRef = useRef<HTMLDivElement>(null);
 
   const syncUser = () => {
     if (typeof window === 'undefined') return;
+    const savedToken = localStorage.getItem('eqdili_token');
     const savedUser = localStorage.getItem('eqdili_user');
-    if (savedUser) {
+    if (savedToken && savedUser) {
       try {
         setCurrentUser(JSON.parse(savedUser));
-      } catch (e) {
+      } catch {
         setCurrentUser(null);
       }
     } else {
@@ -56,6 +55,12 @@ export default function Header({ lang }: { lang: Language }) {
     syncUser();
     window.addEventListener('auth-change', syncUser);
     window.addEventListener('storage', syncUser);
+
+    fetchWilayas(true).then((wList) => {
+      if (Array.isArray(wList) && wList.length > 0) {
+        setActiveWilayaLabel(formatWilayaName(wList[0], lang));
+      }
+    }).catch(() => {});
 
     const handleClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
@@ -69,30 +74,43 @@ export default function Header({ lang }: { lang: Language }) {
       window.removeEventListener('storage', syncUser);
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, []);
+  }, [lang]);
 
-  // Close menus on route change
   useEffect(() => {
     setUserMenuOpen(false);
-    setMobileMenuOpen(false);
   }, [pathname]);
+
+  // Pro and Admin routes use their own unified authenticated shell (ProShell / AdminShell)
+  const segments = (pathname || '').split('/').filter(Boolean);
+  const subRoute = segments.slice(1).join('/');
+  if (
+    subRoute === 'pro' ||
+    subRoute.startsWith('pro/') ||
+    subRoute === 'admin' ||
+    subRoute.startsWith('admin/')
+  ) {
+    return null;
+  }
+
+  // Focused mobile wizard/chat pages render their own compact Stitch top bar on mobile
+  const isFocusedMobileFlow =
+    subRoute.startsWith('request/') || subRoute.startsWith('chat/');
 
   const switchLanguage = (newLang: Language) => {
     if (newLang === lang) return;
-    const segments = pathname.split('/').filter(Boolean);
-    if (['ar', 'fr', 'en'].includes(segments[0])) {
-      segments[0] = newLang;
+    const segs = (pathname || '').split('/').filter(Boolean);
+    if (['ar', 'fr', 'en'].includes(segs[0])) {
+      segs[0] = newLang;
     } else {
-      segments.unshift(newLang);
+      segs.unshift(newLang);
     }
-    router.push('/' + segments.join('/'));
+    router.push('/' + segs.join('/'));
   };
 
   const handleLogout = () => {
     clearAuthSession();
     setCurrentUser(null);
     setUserMenuOpen(false);
-    setMobileMenuOpen(false);
     router.push(`/${lang}`);
     router.refresh();
   };
@@ -101,20 +119,20 @@ export default function Header({ lang }: { lang: Language }) {
     if (!currentUser) return null;
     if (currentUser.role === 'ADMIN') {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-bg text-on-tertiary-fixed-variant">
           {t.roleAdmin}
         </span>
       );
     }
     if (currentUser.role === 'PRO') {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-bg text-on-tertiary-fixed-variant">
           {t.rolePro}
         </span>
       );
     }
     return (
-      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary-container text-on-secondary-container">
         {t.roleCustomer}
       </span>
     );
@@ -129,155 +147,151 @@ export default function Header({ lang }: { lang: Language }) {
     return currentUser.fullName.slice(0, 2).toUpperCase();
   };
 
+  const nextLang: Language = lang === 'ar' ? 'fr' : lang === 'fr' ? 'en' : 'ar';
+
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-border-subtle">
-        <div className="h-16 max-w-[1280px] mx-auto px-4 md:px-6 flex items-center justify-between">
-          {/* Logo & Brand */}
-          <div className="flex items-center gap-6">
-            <Link href={`/${lang}`} className="flex items-center gap-2.5 group">
-              <div className="w-10 h-10 rounded-xl bg-primary-container text-white flex items-center justify-center font-black text-xl shadow-sm group-hover:bg-brand-emerald transition-all">
-                اق
-              </div>
-              <div className="flex flex-col">
-                <span className="font-extrabold text-xl text-primary tracking-tight">
-                  {t.brand}
-                </span>
-                <span className="text-[10px] text-text-tertiary hidden sm:inline -mt-1 font-medium">
-                  {t.wilayaBiskraCode}
-                </span>
-              </div>
+      <header
+        className={`sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-sandBorder ${
+          isFocusedMobileFlow ? 'hidden md:block' : ''
+        }`}
+      >
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 h-16 flex items-center justify-between gap-4">
+          {/* Start side: Brand Emblem + Active Wilaya Pill */}
+          <div className="flex items-center gap-3 sm:gap-5">
+            <Link
+              href={`/${lang}`}
+              aria-label={t.brand}
+              className="flex items-center gap-2.5 min-h-[44px] px-1 rounded-lg group"
+            >
+              <EqdiliMark className="w-9 h-9" />
+              <span className="text-xl sm:text-2xl font-bold tracking-tight text-tealPalm">
+                {t.brand}
+              </span>
             </Link>
 
-            {/* Wilaya Pilot Badge */}
-            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-tint-teal border border-secondary-container text-secondary text-xs font-semibold">
-              <Shield className="w-3.5 h-3.5 text-secondary" />
-              <span>{t.wilayaBiskraPilot}</span>
+            <div className="hidden sm:flex items-center gap-1.5 bg-sandLight border border-sandBorder rounded-full px-3.5 py-1.5 min-h-[38px] text-xs font-semibold text-inkPrimary">
+              <MapPin className="w-3.5 h-3.5 text-tealPalm shrink-0" />
+              <span>{activeWilayaLabel}</span>
             </div>
           </div>
 
-          {/* Center Navigation Links based on Role */}
-          <div className="hidden md:flex items-center gap-4">
-            {currentUser?.role === 'CUSTOMER' && (
+          {/* Center Navigation Links (Desktop) */}
+          <nav
+            aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Navigation'}
+            className="hidden lg:flex items-center gap-7"
+          >
+            {currentUser?.role === 'CUSTOMER' ? (
               <>
                 <Link
                   href={`/${lang}`}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-text-secondary hover:text-primary transition-colors py-1.5 px-3 rounded-lg hover:bg-surface-subtle"
+                  className="text-sm font-semibold text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center gap-1.5"
                 >
-                  <ClipboardList className="w-3.5 h-3.5 text-secondary" />
+                  <ClipboardList className="w-4 h-4 text-secondary" />
                   <span>{t.myRequests}</span>
                 </Link>
                 <Link
                   href={`/${lang}/request/reparation-climatiseur`}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-primary-container hover:bg-brand-emerald transition-all py-1.5 px-3.5 rounded-full shadow-xs"
+                  className="text-sm font-semibold text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center gap-1.5"
                 >
-                  <PlusCircle className="w-3.5 h-3.5" />
+                  <PlusCircle className="w-4 h-4 text-secondary" />
                   <span>{t.postNewRequest}</span>
                 </Link>
               </>
-            )}
-
-            {currentUser?.role === 'PRO' && (
+            ) : currentUser?.role === 'PRO' ? (
               <>
                 <Link
                   href={`/${lang}/pro`}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-text-secondary hover:text-primary transition-colors py-1.5 px-3 rounded-lg hover:bg-surface-subtle"
+                  className="text-sm font-semibold text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center gap-1.5"
                 >
-                  <Wrench className="w-3.5 h-3.5 text-secondary" />
+                  <Wrench className="w-4 h-4 text-secondary" />
                   <span>{t.chantiers}</span>
                 </Link>
                 <Link
                   href={`/${lang}/pro/wallet`}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-text-secondary hover:text-primary transition-colors py-1.5 px-3 rounded-lg hover:bg-surface-subtle"
+                  className="text-sm font-semibold text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center gap-1.5"
                 >
-                  <Wallet className="w-3.5 h-3.5 text-secondary" />
+                  <Wallet className="w-4 h-4 text-secondary" />
                   <span>{t.walletBalance}</span>
-                  {currentUser.proProfile?.walletBalanceCredits !== undefined && (
-                    <span className="ml-1 px-1.5 py-0.2 rounded-full bg-secondary/15 text-secondary text-[11px] font-mono">
-                      {currentUser.proProfile.walletBalanceCredits} {t.points}
-                    </span>
-                  )}
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  href={`/${lang}#services`}
+                  className="text-sm font-medium text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center"
+                >
+                  {lang === 'ar' ? 'الخدمات' : lang === 'fr' ? 'Services' : 'Services'}
                 </Link>
                 <Link
-                  href={`/${lang}/pro/profile`}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-text-secondary hover:text-primary transition-colors py-1.5 px-3 rounded-lg hover:bg-surface-subtle"
+                  href={`/${lang}#how-it-works`}
+                  className="text-sm font-medium text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center"
                 >
-                  <Settings className="w-3.5 h-3.5 text-secondary" />
-                  <span>{t.servicesAndCoverage}</span>
+                  {lang === 'ar' ? 'كيف تعمل' : lang === 'fr' ? 'Comment ça marche' : 'How it works'}
+                </Link>
+                <Link
+                  href={`/${lang}/auth/register/pro`}
+                  className="text-sm font-medium text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center"
+                >
+                  {lang === 'ar' ? 'للحرفيين' : lang === 'fr' ? 'Pour les artisans' : 'For Artisans'}
                 </Link>
               </>
             )}
+          </nav>
 
-            {currentUser?.role === 'ADMIN' && (
-              <Link
-                href={`/${lang}/admin`}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 transition-colors py-1.5 px-3.5 rounded-full border border-purple-200"
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                <span>{t.adminPortal}</span>
-              </Link>
-            )}
-          </div>
+          {/* End side: Language Switch, Auth/User, Primary CTA */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Compact Mobile Location Pill */}
+            <span className="sm:hidden inline-flex items-center gap-1 bg-surface-tint-teal text-primary-container px-2.5 py-1.5 rounded-full text-xs font-semibold">
+              <span className="material-symbols-outlined text-[15px] text-secondary">location_on</span>
+              <span className="max-w-[76px] truncate">{activeWilayaLabel.replace('ولاية ', '')}</span>
+            </span>
 
-          {/* Right Navigation & Actions */}
-          <div className="flex items-center gap-3">
-            {/* Language Switcher (AR / FR / EN) */}
-            <div className="flex items-center border border-border-subtle rounded-full p-0.5 bg-surface-subtle text-xs">
-              <button
-                type="button"
-                onClick={() => switchLanguage('ar')}
-                className={`px-2 py-1 rounded-full font-bold transition-all ${
-                  lang === 'ar'
-                    ? 'bg-primary-container text-white shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                عربي
-              </button>
-              <button
-                type="button"
-                onClick={() => switchLanguage('fr')}
-                className={`px-2 py-1 rounded-full font-bold transition-all ${
-                  lang === 'fr'
-                    ? 'bg-primary-container text-white shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                FR
-              </button>
-              <button
-                type="button"
-                onClick={() => switchLanguage('en')}
-                className={`px-2 py-1 rounded-full font-bold transition-all ${
-                  lang === 'en'
-                    ? 'bg-primary-container text-white shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                EN
-              </button>
+            {/* Language Switcher: Compact button on mobile, 3-pill on desktop */}
+            <button
+              type="button"
+              onClick={() => switchLanguage(nextLang)}
+              aria-label="Switch language"
+              className="md:hidden min-h-[40px] px-2.5 rounded-lg border border-sandBorder bg-white text-xs font-semibold text-inkSecondary hover:bg-sandLight transition-colors"
+            >
+              {lang === 'ar' ? 'FR' : lang === 'fr' ? 'EN' : 'عربي'}
+            </button>
+
+            <div className="hidden md:flex items-center border border-sandBorder rounded-lg p-0.5 bg-sandLight text-xs">
+              {(['ar', 'fr', 'en'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => switchLanguage(code)}
+                  className={`px-2.5 py-1.5 rounded-md font-semibold transition-all ${
+                    lang === code
+                      ? 'bg-white text-tealPalm shadow-xs'
+                      : 'text-inkSecondary hover:text-inkPrimary'
+                  }`}
+                >
+                  {code === 'ar' ? 'عربي' : code.toUpperCase()}
+                </button>
+              ))}
             </div>
 
-            {/* Non-intrusive Deferred PWA Install Button */}
+            {/* Deferred PWA Install */}
             {isInstallable && (
               <button
                 type="button"
                 onClick={triggerInstall}
-                className="hidden xl:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-tint-teal text-secondary border border-secondary-container hover:bg-secondary-container/30 text-xs font-bold transition-all"
-                title={t.installApp}
+                className="hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-tint-teal text-secondary border border-secondary-container hover:bg-secondary-container/40 text-xs font-semibold transition-all"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{t.installApp}</span>
               </button>
             )}
 
-            {/* Authenticated User Menu Dropdown */}
             {currentUser ? (
               <div className="relative" ref={menuRef}>
                 <button
                   type="button"
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-container border border-border-subtle transition-all cursor-pointer"
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-sandLight hover:bg-surface-container border border-sandBorder transition-all cursor-pointer min-h-[44px]"
                 >
                   {currentUser.avatarUrl ? (
                     <img
@@ -286,15 +300,15 @@ export default function Header({ lang }: { lang: Language }) {
                       className="w-7 h-7 rounded-full object-cover border border-border-strong"
                     />
                   ) : (
-                    <div className="w-7 h-7 rounded-full bg-primary-container text-white flex items-center justify-center font-bold text-xs">
+                    <div className="w-7 h-7 rounded-full bg-tealPalm text-white flex items-center justify-center font-bold text-xs">
                       {getUserInitials()}
                     </div>
                   )}
-                  <div className="hidden sm:flex flex-col text-left rtl:text-right">
-                    <span className="text-xs font-bold text-primary max-w-[110px] truncate leading-tight">
+                  <div className="hidden sm:flex flex-col text-start">
+                    <span className="text-xs font-bold text-inkPrimary max-w-[110px] truncate leading-tight">
                       {currentUser.fullName}
                     </span>
-                    <span className="text-[10px] text-text-tertiary leading-none">
+                    <span className="text-[10px] text-inkMuted leading-none">
                       {currentUser.role === 'PRO'
                         ? t.rolePro
                         : currentUser.role === 'ADMIN'
@@ -302,14 +316,12 @@ export default function Header({ lang }: { lang: Language }) {
                         : t.roleCustomer}
                     </span>
                   </div>
-                  <ChevronDown className="w-3.5 h-3.5 text-text-tertiary" />
+                  <ChevronDown className="w-3.5 h-3.5 text-inkMuted" />
                 </button>
 
-                {/* Dropdown Menu */}
                 {userMenuOpen && (
-                  <div className="absolute right-0 rtl:left-0 rtl:right-auto mt-2 w-64 rounded-2xl bg-white shadow-xl border border-border-subtle py-2 z-50 animate-in fade-in zoom-in-95">
-                    {/* User Summary Header */}
-                    <div className="px-4 py-3 border-b border-border-subtle">
+                  <div className="absolute end-0 mt-2 w-64 rounded-xl bg-white shadow-xl border border-sandBorder py-2 z-50">
+                    <div className="px-4 py-3 border-b border-sandBorder">
                       <div className="flex items-center gap-3">
                         {currentUser.avatarUrl ? (
                           <img
@@ -318,15 +330,15 @@ export default function Header({ lang }: { lang: Language }) {
                             className="w-10 h-10 rounded-full object-cover border border-border-strong"
                           />
                         ) : (
-                          <div className="w-10 h-10 rounded-full bg-primary-container text-white flex items-center justify-center font-bold text-sm">
+                          <div className="w-10 h-10 rounded-full bg-tealPalm text-white flex items-center justify-center font-bold text-sm">
                             {getUserInitials()}
                           </div>
                         )}
                         <div className="overflow-hidden">
-                          <p className="text-xs font-bold text-primary truncate">
+                          <p className="text-xs font-bold text-inkPrimary truncate">
                             {currentUser.fullName}
                           </p>
-                          <p className="text-[11px] text-text-tertiary truncate">
+                          <p className="text-[11px] text-inkMuted truncate">
                             {currentUser.email || currentUser.phoneNumber || ''}
                           </p>
                           <div className="mt-1">{getRoleBadge()}</div>
@@ -334,12 +346,11 @@ export default function Header({ lang }: { lang: Language }) {
                       </div>
                     </div>
 
-                    {/* Menu Links */}
                     <div className="py-1">
                       <Link
                         href={`/${lang}/profile`}
                         onClick={() => setUserMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-text-primary hover:bg-surface-subtle transition-colors"
+                        className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
                       >
                         <User className="w-4 h-4 text-secondary" />
                         <span>{t.profileTitle}</span>
@@ -349,7 +360,7 @@ export default function Header({ lang }: { lang: Language }) {
                         <Link
                           href={`/${lang}`}
                           onClick={() => setUserMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-text-primary hover:bg-surface-subtle transition-colors"
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
                         >
                           <ClipboardList className="w-4 h-4 text-secondary" />
                           <span>{t.myRequests}</span>
@@ -361,7 +372,7 @@ export default function Header({ lang }: { lang: Language }) {
                           <Link
                             href={`/${lang}/pro`}
                             onClick={() => setUserMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-text-primary hover:bg-surface-subtle transition-colors"
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
                           >
                             <Wrench className="w-4 h-4 text-secondary" />
                             <span>{t.clientLeadsBoard}</span>
@@ -369,7 +380,7 @@ export default function Header({ lang }: { lang: Language }) {
                           <Link
                             href={`/${lang}/pro/wallet`}
                             onClick={() => setUserMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-text-primary hover:bg-surface-subtle transition-colors"
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
                           >
                             <Wallet className="w-4 h-4 text-secondary" />
                             <span>{t.walletBalance}</span>
@@ -377,7 +388,7 @@ export default function Header({ lang }: { lang: Language }) {
                           <Link
                             href={`/${lang}/pro/profile`}
                             onClick={() => setUserMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-text-primary hover:bg-surface-subtle transition-colors"
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
                           >
                             <Settings className="w-4 h-4 text-secondary" />
                             <span>{t.servicesAndCoverage}</span>
@@ -389,22 +400,21 @@ export default function Header({ lang }: { lang: Language }) {
                         <Link
                           href={`/${lang}/admin`}
                           onClick={() => setUserMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-purple-700 hover:bg-purple-50 transition-colors"
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-tealPalm hover:bg-surface-tint-teal transition-colors"
                         >
-                          <ShieldAlert className="w-4 h-4 text-purple-700" />
+                          <ShieldAlert className="w-4 h-4 text-tealPalm" />
                           <span>{t.adminPanel}</span>
                         </Link>
                       )}
                     </div>
 
-                    {/* Divider & Logout Button */}
-                    <div className="pt-1 border-t border-border-subtle mt-1">
+                    <div className="pt-1 border-t border-sandBorder mt-1">
                       <button
                         type="button"
                         onClick={handleLogout}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-red-600 hover:bg-red-50 transition-colors text-left rtl:text-right"
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-error hover:bg-error-container/30 transition-colors text-start"
                       >
-                        <LogOut className="w-4 h-4 text-red-600" />
+                        <LogOut className="w-4 h-4 text-error" />
                         <span>{t.logout}</span>
                       </button>
                     </div>
@@ -415,199 +425,22 @@ export default function Header({ lang }: { lang: Language }) {
               <div className="flex items-center gap-2">
                 <Link
                   href={`/${lang}/auth/login`}
-                  className="inline-flex items-center justify-center px-3.5 md:px-4 py-2 rounded-full border border-border-strong hover:bg-surface-subtle text-text-primary text-xs md:text-sm font-semibold transition-all hover:border-text-secondary"
+                  className="hidden md:inline-flex items-center justify-center min-h-[44px] px-3 text-sm font-semibold text-inkPrimary hover:text-tealPalm transition-colors"
                 >
-                  <LogIn className="w-3.5 h-3.5 mr-1.5 rtl:ml-1.5 rtl:mr-0 inline text-text-secondary" />
-                  <span>{t.login}</span>
+                  {t.login}
                 </Link>
                 <Link
-                  href={`/${lang}/auth/register`}
-                  className="inline-flex items-center justify-center px-4 md:px-5 py-2 rounded-full bg-primary-container hover:bg-brand-emerald text-white text-xs md:text-sm font-bold shadow-sm transition-all"
+                  href={`/${lang}/request/reparation-climatiseur`}
+                  className="hidden sm:inline-flex items-center justify-center min-h-[42px] px-4 sm:px-5 rounded-xl bg-tealPalm text-white text-xs sm:text-sm font-semibold hover:bg-tealPalmHover transition-colors shadow-xs whitespace-nowrap"
                 >
-                  <UserCheck className="w-3.5 h-3.5 mr-1.5 rtl:ml-1.5 rtl:mr-0 inline" />
-                  <span>{t.signup}</span>
+                  {lang === 'ar' ? 'اطلب عروض الأسعار' : lang === 'fr' ? 'Demander un devis' : 'Request Quotes'}
                 </Link>
               </div>
             )}
-
-            {/* Mobile Hamburger Menu Toggle */}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-xl text-text-secondary hover:text-primary hover:bg-surface-subtle"
-              aria-label="Toggle navigation menu"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
           </div>
         </div>
-
-        {/* Mobile Navigation Drawer */}
-        {mobileMenuOpen && (
-          <div className="md:hidden bg-white border-b border-border-subtle px-4 py-4 space-y-3 animate-in slide-in-from-top-4">
-            {currentUser ? (
-              <div className="space-y-2">
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-surface-subtle">
-                  {currentUser.avatarUrl ? (
-                    <img
-                      src={getFileUrl(currentUser.avatarUrl)}
-                      alt={currentUser.fullName}
-                      className="w-10 h-10 rounded-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full bg-primary-container text-white flex items-center justify-center font-bold text-sm">
-                      {getUserInitials()}
-                    </div>
-                  )}
-                  <div>
-                    <p className="text-xs font-bold text-primary">{currentUser.fullName}</p>
-                    <p className="text-[11px] text-text-tertiary">{currentUser.email || currentUser.phoneNumber}</p>
-                    <div className="mt-1">{getRoleBadge()}</div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-1 pt-2">
-                  <Link
-                    href={`/${lang}/profile`}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-semibold text-text-primary hover:bg-surface-subtle"
-                  >
-                    <User className="w-4 h-4 text-secondary" />
-                    <span>{t.profileTitle}</span>
-                  </Link>
-
-                  {currentUser.role === 'CUSTOMER' && (
-                    <>
-                      <Link
-                        href={`/${lang}`}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-semibold text-text-primary hover:bg-surface-subtle"
-                      >
-                        <ClipboardList className="w-4 h-4 text-secondary" />
-                        <span>{t.myRequests}</span>
-                      </Link>
-                      <Link
-                        href={`/${lang}/request/reparation-climatiseur`}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-bold text-white bg-primary-container"
-                      >
-                        <PlusCircle className="w-4 h-4" />
-                        <span>{t.postNewRequest}</span>
-                      </Link>
-                    </>
-                  )}
-
-                  {currentUser.role === 'PRO' && (
-                    <>
-                      <Link
-                        href={`/${lang}/pro`}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-semibold text-text-primary hover:bg-surface-subtle"
-                      >
-                        <Wrench className="w-4 h-4 text-secondary" />
-                        <span>{t.clientLeadsBoard}</span>
-                      </Link>
-                      <Link
-                        href={`/${lang}/pro/wallet`}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-semibold text-text-primary hover:bg-surface-subtle"
-                      >
-                        <Wallet className="w-4 h-4 text-secondary" />
-                        <span>{t.walletBalance}</span>
-                      </Link>
-                      <Link
-                        href={`/${lang}/pro/profile`}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-semibold text-text-primary hover:bg-surface-subtle"
-                      >
-                        <Settings className="w-4 h-4 text-secondary" />
-                        <span>{t.servicesAndCoverage}</span>
-                      </Link>
-                    </>
-                  )}
-
-                  {currentUser.role === 'ADMIN' && (
-                    <Link
-                      href={`/${lang}/admin`}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-semibold text-purple-700 hover:bg-purple-50"
-                    >
-                      <ShieldAlert className="w-4 h-4 text-purple-700" />
-                      <span>{t.adminPanel}</span>
-                    </Link>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="flex items-center gap-2 p-2.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 mt-2 text-left rtl:text-right"
-                  >
-                    <LogOut className="w-4 h-4 text-red-600" />
-                    <span>{t.logout}</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2 pt-1">
-                <div className="grid grid-cols-2 gap-2">
-                  <Link
-                    href={`/${lang}/auth/login`}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="w-full py-2.5 rounded-xl border border-border-strong text-text-primary text-xs font-bold text-center hover:bg-surface-subtle flex items-center justify-center gap-1.5"
-                  >
-                    <LogIn className="w-3.5 h-3.5 text-text-secondary" />
-                    <span>{t.login}</span>
-                  </Link>
-                  <Link
-                    href={`/${lang}/auth/register`}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="w-full py-2.5 rounded-xl bg-primary-container text-white text-xs font-bold text-center hover:bg-brand-emerald flex items-center justify-center gap-1.5 shadow-xs"
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <span>{t.signup}</span>
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* Mobile Language Switcher Row */}
-            <div className="pt-3 mt-2 border-t border-border-subtle flex items-center justify-between text-xs">
-              <span className="font-semibold text-text-tertiary">{t.preferredLanguage}:</span>
-              <div className="flex items-center gap-1 bg-surface-subtle p-1 rounded-xl border border-border-subtle">
-                <button
-                  type="button"
-                  onClick={() => switchLanguage('ar')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    lang === 'ar' ? 'bg-primary-container text-white' : 'text-text-secondary'
-                  }`}
-                >
-                  عربي
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchLanguage('fr')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    lang === 'fr' ? 'bg-primary-container text-white' : 'text-text-secondary'
-                  }`}
-                >
-                  FR
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchLanguage('en')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    lang === 'en' ? 'bg-primary-container text-white' : 'text-text-secondary'
-                  }`}
-                >
-                  EN
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </header>
 
-      {/* Auth Modal */}
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}

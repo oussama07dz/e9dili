@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
   BadRequestException,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -35,6 +36,10 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    if (dto.role === UserRole.ADMIN) {
+      throw new ForbiddenException('Self-registration as ADMIN is not permitted');
+    }
+
     const phoneNumber = dto.phoneNumber
       ? normalizeAlgerianPhone(dto.phoneNumber)
       : null;
@@ -115,6 +120,10 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    if (user.isActive === false) {
+      throw new UnauthorizedException('User account is disabled');
+    }
+
     const isMatch = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isMatch) {
       throw new UnauthorizedException('Invalid credentials');
@@ -144,6 +153,10 @@ export class AuthService {
   }
 
   async googleAuth(dto: GoogleAuthDto) {
+    if (dto.role === UserRole.ADMIN) {
+      throw new ForbiddenException('Self-registration or upgrade to ADMIN via OAuth is not permitted');
+    }
+
     let email: string | undefined;
     let name: string | undefined;
     let googleId: string | undefined;
@@ -189,12 +202,15 @@ export class AuthService {
     });
 
     if (user) {
+      if (user.isActive === false) {
+        throw new UnauthorizedException('User account is disabled');
+      }
       const updateData: any = {};
       if (!user.googleId) {
         updateData.googleId = googleId;
         updateData.avatarUrl = user.avatarUrl || picture;
       }
-      // If an existing customer signs in or registers as PRO, upgrade their role
+      // If an existing customer signs in or registers as PRO, upgrade their role (never alter ADMIN)
       if (user.role === UserRole.CUSTOMER && dto.role === UserRole.PRO) {
         updateData.role = UserRole.PRO;
       }
