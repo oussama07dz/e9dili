@@ -490,8 +490,9 @@ export function setAuthSession(token: string, user: any, silent = false) {
     localStorage.removeItem('eqdili_guest_request');
     // Set cookies for Next.js middleware (7 days)
     const maxAge = 60 * 60 * 24 * 7;
-    document.cookie = `eqdili_token=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Lax`;
-    document.cookie = `eqdili_role=${encodeURIComponent(user?.role || 'CUSTOMER')}; path=/; max-age=${maxAge}; SameSite=Lax`;
+    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `eqdili_token=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Lax${secureFlag}`;
+    document.cookie = `eqdili_role=${encodeURIComponent(user?.role || 'CUSTOMER')}; path=/; max-age=${maxAge}; SameSite=Lax${secureFlag}`;
     if (!silent) {
       window.dispatchEvent(new Event('auth-change'));
     }
@@ -502,8 +503,9 @@ export function clearAuthSession(silent = false) {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('eqdili_token');
     localStorage.removeItem('eqdili_user');
-    document.cookie = 'eqdili_token=; path=/; max-age=0; SameSite=Lax';
-    document.cookie = 'eqdili_role=; path=/; max-age=0; SameSite=Lax';
+    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `eqdili_token=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
+    document.cookie = `eqdili_role=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
     if (!silent) {
       window.dispatchEvent(new Event('auth-change'));
     }

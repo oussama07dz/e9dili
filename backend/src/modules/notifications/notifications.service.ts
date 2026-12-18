@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { Resend } from 'resend';
 import * as webpush from 'web-push';
+import { getPrimaryFrontendUrl } from '../../common/utils/env.util';
 
 @Injectable()
 export class NotificationsService {
@@ -38,7 +39,10 @@ export class NotificationsService {
   async sendEmail(to: string, subject: string, html: string): Promise<boolean> {
     if (this.resend) {
       try {
-        const fromEmail = process.env.RESEND_FROM || 'Eqdili <notifications@eqdili.dz>';
+        const fromEmail =
+          process.env.RESEND_FROM ||
+          process.env.RESEND_FROM_EMAIL ||
+          'Eqdili <notifications@eqdili.dz>';
         await this.resend.emails.send({
           from: fromEmail,
           to,
@@ -101,12 +105,13 @@ export class NotificationsService {
   }
 
   async notifyProsOfNewLead(pros: Array<{ user: { id: string; email?: string | null; phoneNumber?: string | null } }>, serviceName: string, communeName: string) {
+    const frontendUrl = getPrimaryFrontendUrl('https://eqdili.dz');
     for (const pro of pros) {
       const title = `🚨 Nouveau Lead à ${communeName} !`;
       const body = `Un client a besoin de : ${serviceName}. Soyez le premier à envoyer votre devis !`;
       
       // Dispatch push
-      await this.sendPushNotification(pro.user.id, title, body, '/pro');
+      await this.sendPushNotification(pro.user.id, title, body, '/ar/pro');
 
       // Dispatch email if email exists
       if (pro.user.email) {
@@ -116,7 +121,7 @@ export class NotificationsService {
           `<div style="font-family: sans-serif; padding: 20px;">
             <h2>${title}</h2>
             <p>${body}</p>
-            <p><a href="https://eqdili.dz/pro" style="background: #004D40; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Voir la demande</a></p>
+            <p><a href="${frontendUrl}/ar/pro" style="background: #004D40; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Voir la demande</a></p>
           </div>`,
         );
       }
@@ -124,10 +129,11 @@ export class NotificationsService {
   }
 
   async notifyCustomerOfQuote(customer: { id: string; email?: string | null; fullName: string }, proBusinessName: string, priceDzd: number, requestId: string) {
+    const frontendUrl = getPrimaryFrontendUrl('https://eqdili.dz');
     const title = `💼 Nouveau devis reçu de ${proBusinessName}`;
     const body = `Montant estimé : ${priceDzd} DZD. Consultez le devis pour accepter et obtenir le contact.`;
 
-    await this.sendPushNotification(customer.id, title, body, `/request/${requestId}`);
+    await this.sendPushNotification(customer.id, title, body, `/ar/request/track/${requestId}`);
 
     if (customer.email) {
       await this.sendEmail(
@@ -137,7 +143,7 @@ export class NotificationsService {
           <h2>${title}</h2>
           <p>Bonjour ${customer.fullName},</p>
           <p>${body}</p>
-          <p><a href="https://eqdili.dz/request/${requestId}" style="background: #004D40; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Consulter le devis</a></p>
+          <p><a href="${frontendUrl}/ar/request/track/${requestId}" style="background: #004D40; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Consulter le devis</a></p>
         </div>`,
       );
     }

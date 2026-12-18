@@ -41,7 +41,7 @@ export function useChatSocket(roomId: string, token: string) {
 
     const socket = io(getWsUrl(), {
       auth: { token },
-      transports: ['websocket', 'polling'],
+      transports: ['websocket'],
     });
     socketRef.current = socket;
 

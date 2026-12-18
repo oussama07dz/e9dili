@@ -11,6 +11,7 @@ import * as bcrypt from 'bcrypt';
 import { OAuth2Client } from 'google-auth-library';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { getPrimaryFrontendUrl, isProductionRuntime } from '../../common/utils/env.util';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import {
@@ -177,6 +178,8 @@ export class AuthService {
         name = payload.name;
         googleId = payload.sub;
         picture = payload.picture;
+      } else if (isProductionRuntime()) {
+        throw new UnauthorizedException('Google OAuth is not configured on the server');
       } else {
         // Fallback decoder in dev/test sandbox if client id not set
         const decoded: any = this.jwtService.decode(dto.idToken);
@@ -277,7 +280,7 @@ export class AuthService {
     );
 
     const resetLocale = ['ar', 'fr', 'en'].includes(user.languagePref) ? user.languagePref : 'fr';
-    const resetLink = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/${resetLocale}/auth/reset-password?token=${resetToken}`;
+    const resetLink = `${getPrimaryFrontendUrl()}/${resetLocale}/auth/reset-password?token=${resetToken}`;
 
     await this.notificationsService.sendEmail(
       user.email!,

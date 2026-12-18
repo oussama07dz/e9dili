@@ -11,10 +11,14 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ChatService } from './chat.service';
 import { SendMessageDto } from './dto/send-message.dto';
+import { getJwtSecret, isOriginAllowed } from '../../common/utils/env.util';
 
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      callback(null, isOriginAllowed(origin));
+    },
+    credentials: true,
   },
   namespace: '/chat',
 })
@@ -41,7 +45,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
 
-      const secret = process.env.JWT_SECRET || 'eqdili_dev_jwt_secret_super_secure_key_2026';
+      const secret = getJwtSecret();
       const cleanToken = token.replace('Bearer ', '');
       const payload = this.jwtService.verify(cleanToken, { secret });
 

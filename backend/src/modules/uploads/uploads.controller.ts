@@ -20,10 +20,16 @@ import { Request } from 'express';
 import { UploadsService } from './uploads.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
-function getFullUrl(req: Request, relativeUrl: string): string {
+const MAX_UPLOAD_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB (fits under Vercel's 4.5 MB request body limit)
+
+function getFullUrl(req: Request, url: string): string {
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    return url;
+  }
   const host = req.get('host') || 'localhost:3000';
-  const protocol = req.protocol || 'http';
-  return `${protocol}://${host}${relativeUrl}`;
+  const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  const protocol = forwardedProto || req.protocol || 'http';
+  return `${protocol}://${host}${url}`;
 }
 
 @ApiTags('Uploads & Media Engine')
@@ -47,7 +53,7 @@ export class UploadsController {
   @ApiResponse({ status: 201, description: 'File uploaded successfully' })
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+      limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
       fileFilter: (req, file, cb) => {
         if (!file.mimetype.match(/^image\/(jpeg|png|webp|gif|jpg)$/i)) {
           return cb(new BadRequestException('Only image files (JPEG, PNG, WebP) are allowed'), false);
@@ -79,7 +85,7 @@ export class UploadsController {
   @ApiResponse({ status: 201, description: 'Audio uploaded successfully' })
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+      limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
       fileFilter: (req, file, cb) => {
         if (!file.mimetype.match(/^audio\/(webm|mp4|ogg|wav|mpeg|aac)|video\/webm|video\/mp4$/i)) {
           return cb(new BadRequestException('Only audio files (WebM, MP4, WAV, OGG) are allowed'), false);
@@ -111,7 +117,7 @@ export class UploadsController {
   @ApiResponse({ status: 201, description: 'Document uploaded successfully' })
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+      limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
       fileFilter: (req, file, cb) => {
         if (!file.mimetype.match(/^(application\/pdf|image\/(jpeg|png|webp|jpg))$/i)) {
           return cb(new BadRequestException('Only PDF and image files are allowed'), false);

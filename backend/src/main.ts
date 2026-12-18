@@ -5,10 +5,12 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import * as path from 'path';
 import * as fs from 'fs';
 import { AppModule } from './app.module';
+import { isOriginAllowed } from './common/utils/env.util';
 
 async function bootstrap() {
+  const isVercel = Boolean(process.env.VERCEL);
   const uploadsDir = path.resolve(process.cwd(), 'uploads');
-  if (!fs.existsSync(uploadsDir)) {
+  if (!isVercel && !fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
 
@@ -17,13 +19,17 @@ async function bootstrap() {
   app.setGlobalPrefix('api/v1');
 
   app.enableCors({
-    origin: true,
+    origin: (origin, callback) => {
+      callback(null, isOriginAllowed(origin));
+    },
     credentials: true,
   });
 
-  app.useStaticAssets(uploadsDir, {
-    prefix: '/uploads/',
-  });
+  if (!isVercel && fs.existsSync(uploadsDir)) {
+    app.useStaticAssets(uploadsDir, {
+      prefix: '/uploads/',
+    });
+  }
 
   app.useGlobalPipes(
     new ValidationPipe({

@@ -9,6 +9,7 @@ import { RechargePackDto } from './dto/recharge-pack.dto';
 import { BaridimobSlipDto } from './dto/baridimob-slip.dto';
 import { PaymentGateway, TransactionType } from '@prisma/client';
 import * as crypto from 'crypto';
+import { getPrimaryFrontendUrl } from '../../common/utils/env.util';
 
 export interface CreditPack {
   id: string;
@@ -95,7 +96,7 @@ export class BillingService {
 
     const apiUrl = process.env.CHARGILY_API_URL || 'https://pay.chargily.net/test/api/v2';
     const apiKey = process.env.CHARGILY_API_SECRET;
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3001';
+    const frontendUrl = getPrimaryFrontendUrl();
     const locale = dto.lang && ['ar', 'fr', 'en'].includes(dto.lang) ? dto.lang : 'fr';
 
     // If sandbox / test mock mode (e.g. dummy key or local sandbox test)
