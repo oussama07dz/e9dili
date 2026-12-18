@@ -15,7 +15,7 @@ import {
 } from '@nestjs/swagger';
 import { RequestsService } from './requests.service';
 import { CreateRequestDto } from './dto/create-request.dto';
-import { JwtAuthGuard, OptionalJwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -27,15 +27,18 @@ export class RequestsController {
   constructor(private readonly requestsService: RequestsService) {}
 
   @Post()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Submit a new customer service request (with questionnaire responses & audio memo)',
     description:
-      'Can be submitted by an authenticated customer OR with customerInfo for frictionless guest intake',
+      'Requires an authenticated Customer (or Admin) account. Enforces active wilaya/commune validation.',
   })
   @ApiResponse({ status: 201, description: 'Request created and ready for spatial dispatch' })
-  @ApiResponse({ status: 400, description: 'Invalid input or commune validation failed' })
+  @ApiResponse({ status: 400, description: 'Invalid input or commune/wilaya validation failed' })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  @ApiResponse({ status: 403, description: 'Pro accounts cannot submit customer service requests' })
   async createRequest(
     @Body() dto: CreateRequestDto,
     @CurrentUser() currentUser: any,

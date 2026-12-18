@@ -38,8 +38,8 @@ export default function AdminShell({
     }
   }, []);
 
-  const switchLanguage = () => {
-    const nextLang: Language = lang === 'ar' ? 'fr' : lang === 'fr' ? 'en' : 'ar';
+  const switchLanguage = (nextLang: Language) => {
+    if (nextLang === lang) return;
     const segs = (pathname || '').split('/').filter(Boolean);
     if (['ar', 'fr', 'en'].includes(segs[0])) {
       segs[0] = nextLang;
@@ -52,7 +52,6 @@ export default function AdminShell({
   const handleLogout = () => {
     clearAuthSession();
     router.push(`/${lang}`);
-    router.refresh();
   };
 
   const operatorName =
@@ -94,16 +93,22 @@ export default function AdminShell({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={switchLanguage}
-              className="min-h-[40px] px-3.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px] text-primary-container">
-                language
-              </span>
-              <span>{lang === 'ar' ? 'عربي / FR' : lang === 'fr' ? 'FR / EN' : 'EN / عربي'}</span>
-            </button>
+            <div className="flex items-center border border-border-subtle rounded-lg p-0.5 bg-surface-subtle text-[11px] sm:text-xs">
+              {(['ar', 'fr', 'en'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => switchLanguage(code)}
+                  className={`px-2 sm:px-2.5 py-1.5 rounded-md font-semibold transition-all cursor-pointer ${
+                    lang === code
+                      ? 'bg-surface-canvas text-primary shadow-xs'
+                      : 'text-text-secondary hover:text-primary'
+                  }`}
+                >
+                  {code === 'ar' ? 'عربي' : code.toUpperCase()}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </header>

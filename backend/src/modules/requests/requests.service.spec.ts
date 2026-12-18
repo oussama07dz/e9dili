@@ -1,14 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { RequestsService } from './requests.service';
 import { PrismaService } from '../../database/prisma.service';
-import { AuthService } from '../auth/auth.service';
 import { MatchingService } from '../matching/matching.service';
 import { QuoteStatus, UserRole } from '@prisma/client';
 
-describe('RequestsService RBAC & Privacy Unit Tests', () => {
+describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
   let service: RequestsService;
   let prisma: any;
+  let matchingService: any;
 
   beforeEach(async () => {
     prisma = {
@@ -21,12 +21,15 @@ describe('RequestsService RBAC & Privacy Unit Tests', () => {
       },
     };
 
+    matchingService = {
+      findMatchingProsForRequest: jest.fn().mockResolvedValue([]),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RequestsService,
         { provide: PrismaService, useValue: prisma },
-        { provide: AuthService, useValue: { findOrCreateCustomer: jest.fn() } },
-        { provide: MatchingService, useValue: { findMatchingProsForRequest: jest.fn() } },
+        { provide: MatchingService, useValue: matchingService },
       ],
     }).compile();
 
@@ -162,5 +165,103 @@ describe('RequestsService RBAC & Privacy Unit Tests', () => {
         { id: 'pro-user-1', role: UserRole.PRO },
       ),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  describe('createRequest authentication & active geography rules', () => {
+    const baseDto = {
+      serviceSlug: 'reparation-climatiseur',
+      wilayaCode: 7,
+      communeId: 1,
+      intakeResponses: { issue: 'leak' },
+    } as any;
+
+    beforeEach(() => {
+      prisma.service.findFirst.mockResolvedValue({ id: 'srv-1' });
+      prisma.commune.findUnique.mockResolvedValue({
+        id: 1,
+        wilayaCode: 7,
+        latitude: 34.8,
+        longitude: 5.7,
+        isActive: true,
+        wilaya: { code: 7, isActive: true },
+      });
+    });
+
+    it('should reject unauthenticated request creation (Option A)', async () => {
+      await expect(service.createRequest(baseDto, undefined)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.serviceRequest.create).not.toHaveBeenCalled();
+    });
+
+    it('should reject requests in inactive wilayas (isActive = false)', async () => {
+      prisma.commune.findUnique.mockResolvedValue({
+        id: 101,
+        wilayaCode: 1,
+        latitude: 27.87,
+        longitude: -0.28,
+        isActive: true,
+        wilaya: { code: 1, isActive: false },
+      });
+
+      await expect(
+        service.createRequest(
+          { ...baseDto, wilayaCode: 1, communeId: 101 },
+          { id: 'auth-customer-1', role: UserRole.CUSTOMER },
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.serviceRequest.create).not.toHaveBeenCalled();
+    });
+
+    it('should reject requests in inactive communes (isActive = false)', async () => {
+      prisma.commune.findUnique.mockResolvedValue({
+        id: 2,
+        wilayaCode: 7,
+        latitude: 34.8,
+        longitude: 5.7,
+        isActive: false,
+        wilaya: { code: 7, isActive: true },
+      });
+
+      await expect(
+        service.createRequest(
+          { ...baseDto, communeId: 2 },
+          { id: 'auth-customer-1', role: UserRole.CUSTOMER },
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.serviceRequest.create).not.toHaveBeenCalled();
+    });
+
+    it('should allow authenticated customers to submit requests in any active wilaya/commune', async () => {
+      prisma.commune.findUnique.mockResolvedValue({
+        id: 505,
+        wilayaCode: 16,
+        latitude: 36.75,
+        longitude: 3.05,
+        isActive: true,
+        wilaya: { code: 16, isActive: true },
+      });
+      prisma.serviceRequest.create.mockResolvedValue({
+        id: 'req-auth-2',
+        customerId: 'auth-customer-1',
+        wilayaCode: 16,
+        communeId: 505,
+        status: 'OPEN',
+      });
+
+      const res: any = await service.createRequest(
+        {
+          serviceSlug: 'reparation-climatiseur',
+          wilayaCode: 16,
+          communeId: 505,
+          intakeResponses: {},
+        } as any,
+        { id: 'auth-customer-1', role: UserRole.CUSTOMER },
+      );
+
+      expect(res.id).toBe('req-auth-2');
+      expect(res.matchedProsCount).toBe(0);
+      expect(prisma.serviceRequest.create).toHaveBeenCalled();
+    });
   });
 });

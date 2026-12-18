@@ -1,3 +1,27 @@
+const inflightGetRequests = new Map<string, Promise<any>>();
+
+function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  const existing = inflightGetRequests.get(key);
+  if (existing) return existing as Promise<T>;
+  const promise = fetcher().finally(() => {
+    inflightGetRequests.delete(key);
+  });
+  inflightGetRequests.set(key, promise);
+  return promise;
+}
+
+export function extractApiErrorMessage(errorData: any, fallback: string): string {
+  const msg = errorData?.message;
+  if (Array.isArray(msg)) {
+    const joined = msg.filter(Boolean).join(' • ');
+    return joined || fallback;
+  }
+  if (typeof msg === 'string' && msg.trim()) {
+    return msg;
+  }
+  return fallback;
+}
+
 export function getApiBase(): string {
   if (process.env.NEXT_PUBLIC_API_URL) {
     return process.env.NEXT_PUBLIC_API_URL;
@@ -17,65 +41,85 @@ export function getFileUrl(url: string | null | undefined): string {
   return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-export async function uploadFile(file: File, type: 'image' | 'audio' | 'document' = 'image'): Promise<{ url: string; fullUrl: string; filename: string }> {
+export async function uploadFile(
+  file: File,
+  type: 'image' | 'audio' | 'document' = 'image',
+  token?: string,
+): Promise<{ url: string; fullUrl: string; filename: string }> {
   const formData = new FormData();
   formData.append('file', file);
 
+  const authToken =
+    token || (typeof window !== 'undefined' ? localStorage.getItem('eqdili_token') || undefined : undefined);
+  const headers: Record<string, string> = {};
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+  }
+
   const res = await fetch(`${getApiBase()}/uploads/${type}`, {
     method: 'POST',
+    headers,
     body: formData,
   });
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'File upload failed');
+    throw new Error(extractApiErrorMessage(errorData, 'File upload failed'));
   }
 
   return await res.json();
 }
 
 export async function fetchWilayas(activeOnly = true) {
-  try {
-    const res = await fetch(`${getApiBase()}/geo/wilayas?activeOnly=${activeOnly}`);
-    if (!res.ok) throw new Error('Failed to fetch wilayas');
-    return await res.json();
-  } catch (err) {
-    console.error('Error fetching wilayas:', err);
-    return [];
-  }
+  return dedupeGet(`wilayas:${activeOnly}`, async () => {
+    try {
+      const res = await fetch(`${getApiBase()}/geo/wilayas?activeOnly=${activeOnly}`);
+      if (!res.ok) throw new Error('Failed to fetch wilayas');
+      return await res.json();
+    } catch (err) {
+      console.error('Error fetching wilayas:', err);
+      return [];
+    }
+  });
 }
 
-export async function fetchCommunes(wilayaCode = 7) {
-  try {
-    const res = await fetch(`${getApiBase()}/geo/wilayas/${wilayaCode}/communes`);
-    if (!res.ok) throw new Error('Failed to fetch communes');
-    return await res.json();
-  } catch (err) {
-    console.error('Error fetching communes:', err);
-    return [];
-  }
+export async function fetchCommunes(wilayaCode: number) {
+  return dedupeGet(`communes:${wilayaCode}`, async () => {
+    try {
+      const res = await fetch(`${getApiBase()}/geo/wilayas/${wilayaCode}/communes?activeOnly=true`);
+      if (!res.ok) throw new Error('Failed to fetch communes');
+      return await res.json();
+    } catch (err) {
+      console.error('Error fetching communes:', err);
+      return [];
+    }
+  });
 }
 
 export async function fetchCategories() {
-  try {
-    const res = await fetch(`${getApiBase()}/categories`);
-    if (!res.ok) throw new Error('Failed to fetch categories');
-    return await res.json();
-  } catch (err) {
-    console.error('Error fetching categories:', err);
-    return [];
-  }
+  return dedupeGet('categories', async () => {
+    try {
+      const res = await fetch(`${getApiBase()}/categories`);
+      if (!res.ok) throw new Error('Failed to fetch categories');
+      return await res.json();
+    } catch (err) {
+      console.error('Error fetching categories:', err);
+      return [];
+    }
+  });
 }
 
 export async function fetchServices() {
-  try {
-    const res = await fetch(`${getApiBase()}/services`);
-    if (!res.ok) throw new Error('Failed to fetch services');
-    return await res.json();
-  } catch (err) {
-    console.error('Error fetching services:', err);
-    return [];
-  }
+  return dedupeGet('services', async () => {
+    try {
+      const res = await fetch(`${getApiBase()}/services`);
+      if (!res.ok) throw new Error('Failed to fetch services');
+      return await res.json();
+    } catch (err) {
+      console.error('Error fetching services:', err);
+      return [];
+    }
+  });
 }
 
 export async function fetchServiceIntake(slug: string) {
@@ -96,11 +140,15 @@ export async function createServiceRequest(data: any, token?: string) {
   const res = await fetch(`${getApiBase()}/requests`, {
     method: 'POST',
     headers,
+    credentials: 'include',
     body: JSON.stringify(data),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to create request');
+    const err: any = new Error(errorData.message || 'Failed to create request');
+    err.status = res.status;
+    err.code = errorData.code;
+    throw err;
   }
   return await res.json();
 }
@@ -197,23 +245,31 @@ export async function fetchWallet(token: string) {
   return await res.json();
 }
 
-export async function createChargilyCheckout(packId: string, token: string) {
+export async function createChargilyCheckout(
+  packId: string,
+  token: string,
+  paymentMethod: 'edahabia' | 'cib' = 'edahabia',
+  lang = 'fr',
+) {
   const res = await fetch(`${getApiBase()}/billing/recharge-pack`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ packId }),
+    body: JSON.stringify({ packId, paymentMethod, lang }),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Chargily checkout creation failed');
+    throw new Error(extractApiErrorMessage(errorData, 'Chargily checkout creation failed'));
   }
   return await res.json();
 }
 
-export async function submitBaridiMobSlip(data: { amountDzd: number; proofImageUrl: string; notes?: string }, token: string) {
+export async function submitBaridiMobSlip(
+  data: { packId: string; amountDzd: number; proofImageUrl: string; notes?: string },
+  token: string,
+) {
   const res = await fetch(`${getApiBase()}/billing/baridimob-slip`, {
     method: 'POST',
     headers: {
@@ -224,7 +280,7 @@ export async function submitBaridiMobSlip(data: { amountDzd: number; proofImageU
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to submit slip');
+    throw new Error(extractApiErrorMessage(errorData, 'Failed to submit slip'));
   }
   return await res.json();
 }
@@ -431,6 +487,7 @@ export function setAuthSession(token: string, user: any, silent = false) {
   if (typeof window !== 'undefined') {
     localStorage.setItem('eqdili_token', token);
     localStorage.setItem('eqdili_user', JSON.stringify(user));
+    localStorage.removeItem('eqdili_guest_request');
     // Set cookies for Next.js middleware (7 days)
     const maxAge = 60 * 60 * 24 * 7;
     document.cookie = `eqdili_token=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Lax`;
@@ -503,11 +560,14 @@ export async function loginUser(credentials: { emailOrPhone?: string; identifier
   const res = await fetch(`${getApiBase()}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Login failed');
+    const err: any = new Error(extractApiErrorMessage(errorData, 'Login failed'));
+    err.status = res.status;
+    throw err;
   }
   return await res.json();
 }
@@ -516,11 +576,12 @@ export async function registerUser(data: any) {
   const res = await fetch(`${getApiBase()}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(data),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Registration failed');
+    throw new Error(extractApiErrorMessage(errorData, 'Registration failed'));
   }
   return await res.json();
 }
@@ -529,11 +590,12 @@ export async function loginWithGoogle(idToken: string, role?: string) {
   const res = await fetch(`${getApiBase()}/auth/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify({ idToken, role }),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Google sign-in failed');
+    throw new Error(extractApiErrorMessage(errorData, 'Google sign-in failed'));
   }
   return await res.json();
 }
@@ -565,16 +627,18 @@ export async function resetPassword(token: string, newPassword: string) {
 }
 
 export async function fetchCurrentUser(token: string) {
-  const res = await fetch(`${getApiBase()}/auth/me`, {
-    headers: { Authorization: `Bearer ${token}` },
+  return dedupeGet(`auth:me:${token.slice(-16)}`, async () => {
+    const res = await fetch(`${getApiBase()}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      const err: any = new Error(extractApiErrorMessage(errorData, 'Failed to fetch user profile'));
+      err.status = res.status;
+      throw err;
+    }
+    return await res.json();
   });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(errorData.message || 'Failed to fetch user profile');
-    err.status = res.status;
-    throw err;
-  }
-  return await res.json();
 }
 
 export async function updateUserProfile(data: { fullName?: string; phoneNumber?: string; languagePref?: string; avatarUrl?: string }, token: string) {

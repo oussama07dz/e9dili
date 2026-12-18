@@ -6,6 +6,7 @@ import {
   Body,
   UseGuards,
   ParseIntPipe,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -46,7 +47,7 @@ export class AdminController {
   @ApiOperation({ summary: 'Approve or reject artisan KYC verification' })
   @ApiResponse({ status: 200, description: 'KYC status updated' })
   async reviewKyc(
-    @Param('proId') proId: string,
+    @Param('proId', new ParseUUIDPipe()) proId: string,
     @Body() dto: ReviewKycDto,
   ) {
     return this.adminService.reviewKyc(proId, dto);
@@ -63,7 +64,7 @@ export class AdminController {
   @ApiOperation({ summary: 'Approve or reject BaridiMob receipt slip and credit wallet atomically' })
   @ApiResponse({ status: 200, description: 'Slip reviewed and wallet updated' })
   async reviewSlip(
-    @Param('txId') txId: string,
+    @Param('txId', new ParseUUIDPipe()) txId: string,
     @Body() dto: ReviewSlipDto,
   ) {
     return this.adminService.reviewSlip(txId, dto);

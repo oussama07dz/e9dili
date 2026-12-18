@@ -9,6 +9,7 @@ import {
   resolveLanguage,
   formatServiceName,
   formatCommuneName,
+  formatWilayaName,
   formatUrgency,
 } from '@/lib/translations';
 import {
@@ -134,7 +135,11 @@ function ProPortalContent() {
     } catch (err: any) {
       setQuoteError(
         err.message ||
-          (lang === 'ar' ? 'خطأ في إرسال عرض السعر' : 'Error submitting quote')
+          (lang === 'ar'
+            ? 'خطأ في إرسال عرض السعر'
+            : lang === 'fr'
+            ? 'Erreur lors de l’envoi du devis'
+            : 'Error submitting quote')
       );
     } finally {
       setQuoteSubmitting(false);
@@ -146,13 +151,21 @@ function ProPortalContent() {
     setKycError(null);
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
-      setKycError(lang === 'ar' ? 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.' : 'Session expired.');
+      setKycError(
+        lang === 'ar'
+          ? 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.'
+          : lang === 'fr'
+          ? 'Session expirée, veuillez vous reconnecter.'
+          : 'Session expired. Please sign in again.'
+      );
       return;
     }
     if (!cniFrontFile || !cniBackFile) {
       setKycError(
         lang === 'ar'
           ? 'يرجى رفع وجه وظهر بطاقة التعريف'
+          : lang === 'fr'
+          ? 'Veuillez téléverser le recto et le verso de votre pièce d’identité'
           : 'Please upload both front and back of your ID card'
       );
       return;
@@ -161,13 +174,13 @@ function ProPortalContent() {
     setKycSubmitting(true);
     try {
       const [frontRes, backRes] = await Promise.all([
-        uploadFile(cniFrontFile, 'document'),
-        uploadFile(cniBackFile, 'document'),
+        uploadFile(cniFrontFile, 'document', token),
+        uploadFile(cniBackFile, 'document', token),
       ]);
 
       let artisanCardUrl: string | undefined;
       if (artisanCardFile) {
-        const artisanRes = await uploadFile(artisanCardFile, 'document');
+        const artisanRes = await uploadFile(artisanCardFile, 'document', token);
         artisanCardUrl = artisanRes.url;
       }
 
@@ -184,7 +197,9 @@ function ProPortalContent() {
       setKycSuccessMsg(
         lang === 'ar'
           ? 'تم إرسال وثائق التوثيق بنجاح! سيتم مراجعتها في أقرب وقت.'
-          : 'KYC documents submitted successfully!'
+          : lang === 'fr'
+          ? 'Documents KYC soumis avec succès ! Ils seront examinés rapidement.'
+          : 'KYC documents submitted successfully! Our team will review them shortly.'
       );
       loadProfileAndKyc();
       setTimeout(() => {
@@ -237,11 +252,17 @@ function ProPortalContent() {
         <div className="bg-surface-container-lowest rounded-xl p-6 elevation-1 border border-border-subtle text-center space-y-2">
           <span className="material-symbols-outlined text-[32px] text-text-tertiary">touch_app</span>
           <p className="text-sm font-semibold text-primary">
-            {lang === 'ar' ? 'اختر طلباً من القائمة لتقديم عرضك' : 'Sélectionnez une demande pour envoyer un devis'}
+            {lang === 'ar'
+              ? 'اختر طلباً من القائمة لتقديم عرضك'
+              : lang === 'fr'
+              ? 'Sélectionnez une demande pour envoyer un devis'
+              : 'Select a request from the list to send a quote'}
           </p>
         </div>
       );
     }
+
+    const distanceUnit = lang === 'ar' ? 'كم' : 'km';
 
     return (
       <form onSubmit={handleQuoteSubmit} className="space-y-4">
@@ -255,14 +276,16 @@ function ProPortalContent() {
         {/* Selected Lead Summary */}
         <div className="bg-surface-warm rounded-lg p-3 space-y-1">
           <span className="text-[11px] font-semibold text-text-secondary">
-            {lang === 'ar' ? 'الطلب المحدد' : 'Demande sélectionnée'}
+            {lang === 'ar' ? 'الطلب المحدد' : lang === 'fr' ? 'Demande sélectionnée' : 'Selected Request'}
           </span>
           <p className="text-sm font-bold text-primary">
             {formatServiceName(selectedLead.service, lang)}
           </p>
           <p className="text-xs text-text-secondary">
             {formatCommuneName(selectedLead.commune, lang)}
-            {selectedLead.distanceKm !== undefined ? ` • ${Number(selectedLead.distanceKm).toFixed(1)} كم` : ''}
+            {selectedLead.distanceKm !== undefined
+              ? ` • ${Number(selectedLead.distanceKm).toFixed(1)} ${distanceUnit}`
+              : ''}
           </p>
         </div>
 
@@ -290,7 +313,9 @@ function ProPortalContent() {
             <span>
               {lang === 'ar'
                 ? 'السعر النهائي المتفق عليه بدون أي عمولة إضافية'
-                : '0% de commission sur le paiement en espèces'}
+                : lang === 'fr'
+                ? '0% de commission sur le paiement en espèces'
+                : '0% commission on cash payments'}
             </span>
           </p>
         </div>
@@ -334,7 +359,9 @@ function ProPortalContent() {
             placeholder={
               lang === 'ar'
                 ? 'مثال: أحضر معي قطع الغيار اللازمة للفحص...'
-                : 'Ex: J’apporte les pièces nécessaires...'
+                : lang === 'fr'
+                ? 'Ex: J’apporte les pièces nécessaires...'
+                : 'E.g. I bring the necessary diagnostic tools and spare parts...'
             }
             className="w-full rounded-xl border border-border-strong bg-surface-container-lowest p-3 text-xs text-on-surface placeholder:text-text-tertiary outline-none focus:border-primary-container resize-none"
           />
@@ -344,7 +371,7 @@ function ProPortalContent() {
         <div className="bg-surface-tint-teal rounded-lg p-3.5 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-on-surface-variant">
-              {lang === 'ar' ? 'تكلفة تقديم العرض:' : 'Coût du devis :'}
+              {lang === 'ar' ? 'تكلفة تقديم العرض:' : lang === 'fr' ? 'Coût du devis :' : 'Quote cost:'}
             </span>
             <span className="font-bold text-primary">
               {leadCost} {t.points}
@@ -354,7 +381,9 @@ function ProPortalContent() {
             <p className="text-xs font-semibold text-secondary">
               {lang === 'ar'
                 ? `الرصيد الحالي: ${walletCredits} نقطة ← المتبقي بعد الإرسال: ${remainingCredits} نقطة`
-                : `Solde: ${walletCredits} → Restant: ${remainingCredits} pts`}
+                : lang === 'fr'
+                ? `Solde : ${walletCredits} → Restant : ${remainingCredits} pts`
+                : `Balance: ${walletCredits} → Remaining: ${remainingCredits} pts`}
             </p>
           </div>
         </div>
@@ -362,13 +391,17 @@ function ProPortalContent() {
         {insufficientCredits && (
           <div className="bg-amber-bg/70 border border-amber-star/40 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-on-tertiary-fixed-variant">
-              {lang === 'ar' ? 'رصيدك غير كافٍ (أقل من 10 نقاط)' : 'Solde insuffisant'}
+              {lang === 'ar'
+                ? 'رصيدك غير كافٍ (أقل من 10 نقاط)'
+                : lang === 'fr'
+                ? 'Solde insuffisant (< 10 pts)'
+                : 'Insufficient balance (< 10 pts)'}
             </span>
             <Link
               href={`/${lang}/pro/wallet`}
               className="text-xs font-bold text-primary-container hover:underline whitespace-nowrap"
             >
-              {lang === 'ar' ? 'اشحن رصيدك الآن' : 'Recharger'}
+              {lang === 'ar' ? 'اشحن رصيدك الآن' : lang === 'fr' ? 'Recharger' : 'Top up'}
             </Link>
           </div>
         )}
@@ -384,7 +417,9 @@ function ProPortalContent() {
           <span className="text-xs font-medium text-on-surface leading-relaxed">
             {lang === 'ar'
               ? 'أؤكد خصم 10 نقاط لمراجعة وإرسال عرض السعر'
-              : 'Je confirme la déduction de 10 points pour envoyer ce devis'}
+              : lang === 'fr'
+              ? 'Je confirme la déduction de 10 points pour envoyer ce devis'
+              : 'I confirm deducting 10 points to send this quote'}
           </span>
         </label>
 
@@ -443,17 +478,29 @@ function ProPortalContent() {
               <div>
                 <h2 className="text-sm font-bold text-on-tertiary-fixed">
                   {kycStatus === 'PENDING'
-                    ? lang === 'ar' ? 'ملف التوثيق قيد المراجعة' : 'Vérification KYC en cours'
-                    : lang === 'ar' ? 'وثّق حسابك لاستقبال طلبات الزبائن' : 'Vérifiez votre identité (KYC)'}
+                    ? lang === 'ar'
+                      ? 'ملف التوثيق قيد المراجعة'
+                      : lang === 'fr'
+                      ? 'Vérification KYC en cours'
+                      : 'KYC Verification Under Review'
+                    : lang === 'ar'
+                    ? 'وثّق حسابك لاستقبال طلبات الزبائن'
+                    : lang === 'fr'
+                    ? 'Vérifiez votre identité (KYC)'
+                    : 'Verify Your Identity (KYC)'}
                 </h2>
                 <p className="text-xs text-on-tertiary-fixed-variant mt-0.5 leading-relaxed">
                   {kycStatus === 'PENDING'
                     ? lang === 'ar'
                       ? 'يقوم فريقنا بمراجعة بطاقتك البيومترية لتفعيل استقبال الطلبات.'
-                      : 'Votre dossier est en cours de validation par notre équipe.'
+                      : lang === 'fr'
+                      ? 'Votre dossier est en cours de validation par notre équipe.'
+                      : 'Our team is reviewing your biometric ID card to unlock customer leads.'
                     : lang === 'ar'
                     ? 'ارفع صورة البطاقة البيومترية (الوجه والظهر) لتفعيل حسابك والظهور للزبائن.'
-                    : 'Téléversez votre pièce d’identité pour recevoir des demandes clients.'}
+                    : lang === 'fr'
+                    ? 'Téléversez votre pièce d’identité (recto/verso) pour recevoir des demandes clients.'
+                    : 'Upload your biometric ID card (front & back) to unlock customer leads.'}
                 </p>
               </div>
             </div>
@@ -463,7 +510,7 @@ function ProPortalContent() {
                 onClick={() => setKycDialogOpen(true)}
                 className="min-h-[42px] px-4 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-xs font-bold whitespace-nowrap cursor-pointer"
               >
-                {lang === 'ar' ? 'إرسال وثائق التوثيق' : 'Soumettre KYC'}
+                {lang === 'ar' ? 'إرسال وثائق التوثيق' : lang === 'fr' ? 'Soumettre KYC' : 'Submit KYC'}
               </button>
             )}
           </div>
@@ -477,7 +524,17 @@ function ProPortalContent() {
             <div className="bg-surface-container-lowest rounded-xl p-5 elevation-1 space-y-4">
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-primary">
-                  {lang === 'ar' ? 'فرص العمل المتاحة' : t.proLeadsTitle}
+                  {proProfile?.wilaya
+                    ? lang === 'ar'
+                      ? `طلبات الزبائن في ${formatWilayaName(proProfile.wilaya, lang)}`
+                      : lang === 'fr'
+                      ? `Demandes clients — ${formatWilayaName(proProfile.wilaya, lang)}`
+                      : `Customer Requests in ${formatWilayaName(proProfile.wilaya, lang)}`
+                    : lang === 'ar'
+                    ? 'فرص العمل المتاحة'
+                    : lang === 'fr'
+                    ? 'Demandes clients récentes'
+                    : 'Recent Customer Requests'}
                 </h1>
                 <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
                   {lang === 'ar'
@@ -520,7 +577,9 @@ function ProPortalContent() {
                   onChange={(e) => setCommuneFilter(e.target.value)}
                   className="w-full sm:w-48 rounded-lg border border-border-subtle bg-surface-subtle text-on-surface text-xs font-semibold py-2 px-3 outline-none focus:border-primary-container"
                 >
-                  <option value="all">{lang === 'ar' ? 'كل البلديات' : 'Toutes communes'}</option>
+                  <option value="all">
+                    {lang === 'ar' ? 'كل البلديات' : lang === 'fr' ? 'Toutes communes' : 'All communes'}
+                  </option>
                   {uniqueCommunes.map(([id, name]) => (
                     <option key={id} value={id}>
                       {name}
@@ -541,16 +600,55 @@ function ProPortalContent() {
                   </div>
                 ))}
               </div>
+            ) : kycStatus !== 'APPROVED' ? (
+              <div className="bg-surface-container-lowest rounded-xl p-8 elevation-1 text-center space-y-3 border border-amber-star/30">
+                <span className="material-symbols-outlined text-[40px] text-amber-star">lock_clock</span>
+                <h2 className="text-base font-bold text-primary">
+                  {lang === 'ar'
+                    ? 'الطلبات مقفلة حتى توثيق الحساب'
+                    : lang === 'fr'
+                    ? 'Demandes verrouillées en attente de validation KYC'
+                    : 'Customer leads are locked until KYC verification'}
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary max-w-md mx-auto">
+                  {kycStatus === 'PENDING'
+                    ? lang === 'ar'
+                      ? 'تم استلام وثائقك وهي قيد المراجعة. ستظهر لك طلبات الزبائن فور الاعتماد.'
+                      : lang === 'fr'
+                      ? 'Vos documents sont en cours de vérification. Les demandes apparaîtront dès validation.'
+                      : 'Your documents are under review. Leads will appear automatically once approved.'
+                    : lang === 'ar'
+                    ? 'لحماية الزبائن، يجب إرسال بطاقة التعريف البيومترية واعتمادها قبل استعراض الطلبات وتقديم العروض.'
+                    : lang === 'fr'
+                    ? 'Pour la sécurité des foyers, veuillez soumettre votre CNI avant de consulter les demandes.'
+                    : 'To protect homeowners, biometric ID verification is required before viewing leads or quoting.'}
+                </p>
+                {kycStatus !== 'PENDING' && (
+                  <button
+                    type="button"
+                    onClick={() => setKycDialogOpen(true)}
+                    className="inline-flex min-h-[42px] px-5 py-2 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-xs font-bold transition-colors items-center cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'إرسال وثائق التوثيق' : lang === 'fr' ? 'Soumettre KYC' : 'Submit KYC'}
+                  </button>
+                )}
+              </div>
             ) : filteredLeads.length === 0 ? (
               <div className="bg-surface-container-lowest rounded-xl p-8 elevation-1 text-center space-y-3">
                 <span className="material-symbols-outlined text-[40px] text-secondary">explore</span>
                 <h2 className="text-base font-bold text-primary">
-                  {lang === 'ar' ? 'لا توجد طلبات متاحة حالياً في هذا الفلتر' : 'Aucune demande disponible'}
+                  {lang === 'ar'
+                    ? 'لا توجد طلبات متاحة حالياً في هذا الفلتر'
+                    : lang === 'fr'
+                    ? 'Aucune demande disponible'
+                    : 'No customer requests available right now'}
                 </h2>
                 <p className="text-xs sm:text-sm text-text-secondary max-w-md mx-auto">
                   {lang === 'ar'
                     ? 'وسّع نطاق التغطية أو أضف تخصصات أخرى لاستقبال المزيد من الطلبات.'
-                    : 'Élargissez votre zone de couverture pour recevoir plus de demandes.'}
+                    : lang === 'fr'
+                    ? 'Élargissez votre zone de couverture pour recevoir plus de demandes.'
+                    : 'Broaden your coverage area or add more services to receive more requests.'}
                 </p>
                 <Link
                   href={`/${lang}/pro/profile`}
@@ -564,6 +662,7 @@ function ProPortalContent() {
                 {filteredLeads.map((lead) => {
                   const isSelected = selectedLead?.id === lead.id;
                   const isEmergency = lead.urgency === 'EMERGENCY';
+                  const distanceUnit = lang === 'ar' ? 'كم' : 'km';
 
                   return (
                     <article
@@ -593,7 +692,7 @@ function ProPortalContent() {
                         <span className="text-xs text-text-secondary">
                           {lead.createdAt
                             ? new Date(lead.createdAt).toLocaleDateString(
-                                lang === 'ar' ? 'ar-DZ' : 'fr-DZ',
+                                lang === 'ar' ? 'ar-DZ' : lang === 'fr' ? 'fr-DZ' : 'en-GB',
                                 { month: 'short', day: 'numeric' }
                               )
                             : ''}
@@ -618,7 +717,7 @@ function ProPortalContent() {
                           <span>
                             {formatCommuneName(lead.commune, lang)}
                             {lead.distanceKm !== undefined
-                              ? ` • ${Number(lead.distanceKm).toFixed(1)} كم`
+                              ? ` • ${Number(lead.distanceKm).toFixed(1)} ${distanceUnit}`
                               : ''}
                           </span>
                         </span>
@@ -639,7 +738,9 @@ function ProPortalContent() {
                             <span className="material-symbols-outlined text-[18px] text-text-tertiary">
                               mic
                             </span>
-                            <span>{lang === 'ar' ? 'رسالة صوتية' : 'Mémo vocal'}</span>
+                            <span>
+                              {lang === 'ar' ? 'رسالة صوتية' : lang === 'fr' ? 'Mémo vocal' : 'Voice note'}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -673,7 +774,9 @@ function ProPortalContent() {
                         <p className="text-xs text-on-surface-variant">
                           {lang === 'ar'
                             ? 'اسم الزبون، رقم الهاتف، والعنوان الدقيق مخفية حتى قبول العرض'
-                            : 'Nom, téléphone et adresse exacte masqués jusqu’à acceptation du devis'}
+                            : lang === 'fr'
+                            ? 'Nom, téléphone et adresse exacte masqués jusqu’à acceptation du devis'
+                            : 'Customer name, phone number, and exact address remain hidden until quote acceptance'}
                         </p>
                       </div>
 
@@ -708,14 +811,16 @@ function ProPortalContent() {
                 <p className="text-sm text-on-surface leading-relaxed">
                   {lang === 'ar'
                     ? 'هل تبحث عن طلبات أكثر؟ وسّع نطاق الخدمة ليشمل بلديات مجاورة.'
-                    : 'Vous voulez plus de demandes ? Élargissez votre zone de couverture.'}
+                    : lang === 'fr'
+                    ? 'Vous voulez plus de demandes ? Élargissez votre zone de couverture.'
+                    : 'Want more requests? Broaden your coverage area to include neighboring communes.'}
                 </p>
               </div>
               <Link
                 href={`/${lang}/pro/profile`}
                 className="shrink-0 min-h-[42px] px-4 py-2 rounded-lg border-[1.5px] border-primary-container text-primary-container hover:bg-primary-container hover:text-on-primary text-xs font-bold transition-colors flex items-center"
               >
-                {lang === 'ar' ? 'تعديل نطاق الخدمة' : 'Modifier la zone'}
+                {lang === 'ar' ? 'تعديل نطاق الخدمة' : lang === 'fr' ? 'Modifier la zone' : 'Edit Coverage Area'}
               </Link>
             </div>
           </section>
@@ -753,7 +858,11 @@ function ProPortalContent() {
           <div className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-6 elevation-3 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-primary">
-                {lang === 'ar' ? 'توثيق الهوية البيومترية (KYC)' : 'Vérification KYC'}
+                {lang === 'ar'
+                  ? 'توثيق الهوية البيومترية (KYC)'
+                  : lang === 'fr'
+                  ? 'Vérification KYC'
+                  : 'Biometric KYC Verification'}
               </h3>
               <button
                 type="button"
@@ -773,21 +882,36 @@ function ProPortalContent() {
               <form onSubmit={handleKycSubmit} className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-primary mb-1">
-                    {lang === 'ar' ? 'رقم التعريف الوطني (NIN)' : 'Numéro NIN'}
+                    {lang === 'ar'
+                      ? 'رقم التعريف الوطني (NIN)'
+                      : lang === 'fr'
+                      ? 'Numéro NIN'
+                      : 'National ID Number (NIN)'}
                   </label>
                   <input
                     type="text"
                     required
                     value={ninNumber}
                     onChange={(e) => setNinNumber(e.target.value)}
-                    placeholder="18 digits NIN"
+                    placeholder={
+                      lang === 'ar'
+                        ? 'رقم التعريف الوطني (18 رقماً)'
+                        : lang === 'fr'
+                        ? 'NIN à 18 chiffres'
+                        : '18-digit NIN'
+                    }
                     className="w-full min-h-[44px] rounded-lg border border-border-strong px-3 text-sm outline-none ltr-override"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-primary mb-1">
-                    {lang === 'ar' ? 'وجه بطاقة التعريف البيومترية' : 'Recto CNI'} *
+                    {lang === 'ar'
+                      ? 'وجه بطاقة التعريف البيومترية'
+                      : lang === 'fr'
+                      ? 'Recto CNI'
+                      : 'Biometric ID Front'}{' '}
+                    *
                   </label>
                   <input
                     type="file"
@@ -800,7 +924,12 @@ function ProPortalContent() {
 
                 <div>
                   <label className="block text-xs font-bold text-primary mb-1">
-                    {lang === 'ar' ? 'ظهر بطاقة التعريف البيومترية' : 'Verso CNI'} *
+                    {lang === 'ar'
+                      ? 'ظهر بطاقة التعريف البيومترية'
+                      : lang === 'fr'
+                      ? 'Verso CNI'
+                      : 'Biometric ID Back'}{' '}
+                    *
                   </label>
                   <input
                     type="file"
@@ -813,7 +942,11 @@ function ProPortalContent() {
 
                 <div>
                   <label className="block text-xs font-bold text-primary mb-1">
-                    {lang === 'ar' ? 'بطاقة الحرفي / السجل التجاري (اختياري)' : 'Carte Artisan / RC (optionnel)'}
+                    {lang === 'ar'
+                      ? 'بطاقة الحرفي / السجل التجاري (اختياري)'
+                      : lang === 'fr'
+                      ? 'Carte Artisan / RC (optionnel)'
+                      : 'Artisan Card / Trade Register (optional)'}
                   </label>
                   <input
                     type="file"
@@ -830,7 +963,13 @@ function ProPortalContent() {
                   disabled={kycSubmitting}
                   className="w-full min-h-[46px] rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {kycSubmitting ? t.loading : lang === 'ar' ? 'إرسال للمراجعة' : 'Envoyer'}
+                  {kycSubmitting
+                    ? t.loading
+                    : lang === 'ar'
+                    ? 'إرسال للمراجعة'
+                    : lang === 'fr'
+                    ? 'Envoyer'
+                    : 'Submit for Review'}
                 </button>
               </form>
             )}

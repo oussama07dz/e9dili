@@ -23,6 +23,9 @@ export function normalizeAlgerianPhone(phone: string): string {
   if (cleaned.startsWith('0') && cleaned.length === 10) {
     return '+213' + cleaned.substring(1);
   }
+  if (/^[567]\d{8}$/.test(cleaned)) {
+    return '+213' + cleaned;
+  }
 
   return cleaned;
 }

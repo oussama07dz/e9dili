@@ -3,7 +3,13 @@
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { translations, Language, resolveLanguage } from '@/lib/translations';
+import {
+  translations,
+  Language,
+  resolveLanguage,
+  formatServiceName,
+  formatCommuneName,
+} from '@/lib/translations';
 import { useChatSocket } from '@/hooks/useSocket';
 import {
   fetchChatRoomMessages,
@@ -26,6 +32,7 @@ function ChatRoomContent() {
   const [roomMeta, setRoomMeta] = useState<any | null>(null);
   const [loadingRoom, setLoadingRoom] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [accessStatus, setAccessStatus] = useState<number | null>(null);
   const [inputText, setInputText] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -69,6 +76,7 @@ function ChatRoomContent() {
         setToken(savedToken);
         if (parsedUser) setCurrentUser(parsedUser);
         setAccessError(null);
+        setAccessStatus(null);
         if (Array.isArray(history)) {
           setMessages(
             history.map((m: any) => ({
@@ -96,13 +104,44 @@ function ChatRoomContent() {
           );
           return;
         }
-        setAccessError(
-          err?.message ||
-            (lang === 'ar'
+        const status = err?.status || 500;
+        setAccessStatus(status);
+        if (status === 400) {
+          setAccessError(
+            lang === 'ar'
+              ? 'معرّف المحادثة غير صالح. يرجى فتح المحادثة من قائمة طلباتك.'
+              : lang === 'fr'
+              ? 'Identifiant de conversation invalide. Ouvrez le chat depuis vos demandes.'
+              : 'Invalid chat room ID. Please open the chat from your requests.'
+          );
+          return;
+        }
+        if (status === 404) {
+          setAccessError(
+            lang === 'ar'
+              ? 'لم يتم العثور على هذه المحادثة.'
+              : lang === 'fr'
+              ? 'Conversation introuvable.'
+              : 'Chat room not found.'
+          );
+          return;
+        }
+        if (status === 403) {
+          setAccessError(
+            lang === 'ar'
               ? 'لا تملك صلاحية الوصول إلى هذه المحادثة.'
               : lang === 'fr'
               ? 'Vous n’êtes pas autorisé à accéder à cette conversation.'
-              : 'You are not authorized to access this chat room.'),
+              : 'You are not authorized to access this chat room.'
+          );
+          return;
+        }
+        setAccessError(
+          lang === 'ar'
+            ? 'تعذر تحميل المحادثة حالياً. يرجى المحاولة لاحقاً.'
+            : lang === 'fr'
+            ? 'Impossible de charger la conversation pour le moment.'
+            : 'Unable to load this chat room right now.'
         );
       })
       .finally(() => setLoadingRoom(false));
@@ -159,19 +198,35 @@ function ChatRoomContent() {
   }
 
   if (accessError) {
+    const isNotFoundOrBad = accessStatus === 400 || accessStatus === 404;
+    const isServerErr = (accessStatus ?? 0) >= 500;
+    const heading = isNotFoundOrBad
+      ? lang === 'ar'
+        ? 'محادثة غير متاحة'
+        : lang === 'fr'
+        ? 'Conversation introuvable'
+        : 'Conversation Unavailable'
+      : isServerErr
+      ? lang === 'ar'
+        ? 'خطأ في التحميل'
+        : lang === 'fr'
+        ? 'Erreur de chargement'
+        : 'Unable to Load Chat'
+      : lang === 'ar'
+      ? 'وصول غير مصرح به'
+      : lang === 'fr'
+      ? 'Accès non autorisé'
+      : 'Unauthorized Access';
+
     return (
       <div className="min-h-[70vh] bg-background flex items-center justify-center px-4">
         <div className="max-w-md w-full bg-surface-container-lowest rounded-2xl p-6 sm:p-8 border border-border-subtle elevation-1 text-center space-y-4">
           <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center mx-auto">
-            <span className="material-symbols-outlined text-[26px]">lock</span>
+            <span className="material-symbols-outlined text-[26px]">
+              {isNotFoundOrBad ? 'chat_error' : isServerErr ? 'cloud_off' : 'lock'}
+            </span>
           </div>
-          <h1 className="text-lg font-bold text-primary">
-            {lang === 'ar'
-              ? 'وصول غير مصرح به'
-              : lang === 'fr'
-              ? 'Accès non autorisé'
-              : 'Unauthorized Access'}
-          </h1>
+          <h1 className="text-lg font-bold text-primary">{heading}</h1>
           <p className="text-sm text-text-secondary leading-relaxed">{accessError}</p>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
             <button
@@ -265,8 +320,31 @@ function ChatRoomContent() {
           <span className="inline-flex items-center gap-1.5 bg-secondary-container text-on-secondary-fixed px-2.5 py-1 rounded-full text-xs font-semibold">
             <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
             <span>
-              {roomMeta?.serviceName
-                ? `${roomMeta.serviceName}${roomMeta.communeName ? ` • ${roomMeta.communeName}` : ''}`
+              {roomMeta?.serviceSlug || roomMeta?.serviceNameFr || roomMeta?.serviceNameAr || roomMeta?.serviceName
+                ? (() => {
+                    const srv =
+                      roomMeta?.serviceSlug || roomMeta?.serviceNameFr || roomMeta?.serviceNameAr
+                        ? formatServiceName(
+                            {
+                              slug: roomMeta?.serviceSlug,
+                              nameFr: roomMeta?.serviceNameFr || roomMeta?.serviceName,
+                              nameAr: roomMeta?.serviceNameAr || roomMeta?.serviceName,
+                            },
+                            lang,
+                          )
+                        : roomMeta?.serviceName;
+                    const com =
+                      roomMeta?.communeNameFr || roomMeta?.communeNameAr
+                        ? formatCommuneName(
+                            {
+                              nameFr: roomMeta?.communeNameFr || roomMeta?.communeName,
+                              nameAr: roomMeta?.communeNameAr || roomMeta?.communeName,
+                            },
+                            lang,
+                          )
+                        : roomMeta?.communeName;
+                    return `${srv}${com ? ` • ${com}` : ''}`;
+                  })()
                 : lang === 'ar'
                 ? 'محادثة مباشرة'
                 : lang === 'fr'

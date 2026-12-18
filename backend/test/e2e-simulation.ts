@@ -179,11 +179,13 @@ async function runSimulation() {
 
   const matchedLead = leads.find((l: any) => l.id === requestId);
   assert(!!matchedLead, 'PostGIS Matching Engine located customer request in Pro Leads Feed!');
+  const leadDistanceKm = matchedLead.distanceKm ?? matchedLead.distance_km;
+  const leadVoiceUrl = matchedLead.voiceNoteUrl ?? matchedLead.voice_note_url;
   assert(
-    matchedLead.distance_km !== undefined && matchedLead.distance_km <= 15,
-    `PostGIS calculated accurate spatial distance: ${matchedLead.distance_km} km (<= 15 km coverage radius)`
+    leadDistanceKm !== undefined && leadDistanceKm <= 15,
+    `PostGIS calculated accurate spatial distance: ${leadDistanceKm} km (<= 15 km coverage radius)`
   );
-  assert(matchedLead.voice_note_url !== undefined, 'Customer Darija voice note memo accessible to Pro in feed');
+  assert(leadVoiceUrl !== undefined, 'Customer Darija voice note memo accessible to Pro in feed');
 
   // -------------------------------------------------------------
   // STEP 5: PRO QUOTE SUBMISSION & ATOMIC WALLET DEDUCTION

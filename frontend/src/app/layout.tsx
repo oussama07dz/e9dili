@@ -2,8 +2,9 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'اقضيلي (Eqdili) — خدمات منزلية وحرفيون موثوقون في بسكرة والجزائر',
-  description: 'المنصة الأولى لربط العائلات مع أفضل الحرفيين المعتمدين في ولاية بسكرة — تصليح مكيفات، سباكة، كهرباء وتصليح كهرومنـزلي.',
+  title: 'Eqdili (اقضيلي) — Artisans et services à domicile en Algérie',
+  description:
+    'Plateforme algérienne pour trouver rapidement des artisans vérifiés : plomberie, électricité, climatisation et dépannage électroménager.',
   manifest: '/manifest.json',
 };
 

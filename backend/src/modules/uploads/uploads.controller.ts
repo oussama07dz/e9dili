@@ -5,6 +5,7 @@ import {
   UseInterceptors,
   BadRequestException,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -13,9 +14,11 @@ import {
   ApiConsumes,
   ApiBody,
   ApiResponse,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { UploadsService } from './uploads.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
 function getFullUrl(req: Request, relativeUrl: string): string {
   const host = req.get('host') || 'localhost:3000';
@@ -25,6 +28,8 @@ function getFullUrl(req: Request, relativeUrl: string): string {
 
 @ApiTags('Uploads & Media Engine')
 @Controller('uploads')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
 export class UploadsController {
   constructor(private readonly uploadsService: UploadsService) {}
 

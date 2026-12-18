@@ -61,14 +61,34 @@ function LoginContent() {
         throw new Error(lang === 'ar' ? 'فشل تسجيل الدخول' : 'Login failed');
       }
     } catch (err: any) {
-      setError(
-        err.message ||
-          (lang === 'ar'
-            ? 'بيانات الدخول غير صحيحة'
+      const rawMsg = String(err?.message || '');
+      const lowerMsg = rawMsg.toLowerCase();
+      if (lowerMsg.includes('invalid credentials') || err?.status === 401) {
+        setError(
+          lang === 'ar'
+            ? 'البريد الإلكتروني / رقم الهاتف أو كلمة المرور غير صحيحة'
             : lang === 'fr'
-            ? 'Identifiants invalides'
-            : 'Invalid credentials')
-      );
+            ? 'Identifiant ou mot de passe incorrect'
+            : 'Invalid email, phone number, or password'
+        );
+      } else if (lowerMsg.includes('disabled')) {
+        setError(
+          lang === 'ar'
+            ? 'تم تعطيل هذا الحساب. تواصل مع الدعم.'
+            : lang === 'fr'
+            ? 'Ce compte est désactivé. Contactez le support.'
+            : 'This account is disabled. Please contact support.'
+        );
+      } else {
+        setError(
+          rawMsg ||
+            (lang === 'ar'
+              ? 'بيانات الدخول غير صحيحة'
+              : lang === 'fr'
+              ? 'Identifiants invalides'
+              : 'Invalid credentials')
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -332,7 +352,13 @@ function LoginContent() {
               <div className="flex items-center gap-4 text-center text-xs">
                 <div className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[16px] text-primary-container">lock</span>
-                  <span>{lang === 'ar' ? 'اتصال مشفر وآمن' : 'Connexion sécurisée'}</span>
+                  <span>
+                    {lang === 'ar'
+                      ? 'اتصال مشفر وآمن'
+                      : lang === 'fr'
+                      ? 'Connexion sécurisée'
+                      : 'Secure Connection'}
+                  </span>
                 </div>
                 <span className="w-1 h-1 rounded-full bg-border-strong" />
                 <div className="flex items-center gap-1.5">
@@ -342,7 +368,9 @@ function LoginContent() {
                   >
                     verified
                   </span>
-                  <span>{lang === 'ar' ? 'حساب محمي' : 'Compte protégé'}</span>
+                  <span>
+                    {lang === 'ar' ? 'حساب محمي' : lang === 'fr' ? 'Compte protégé' : 'Protected Account'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -407,7 +435,9 @@ function LoginContent() {
                 <p className="text-xs text-text-secondary">
                   {lang === 'ar'
                     ? 'أدخل بريدك الإلكتروني المسجل وسنرسل لك رابط تعيين كلمة مرور جديدة.'
-                    : 'Entrez votre e-mail pour recevoir un lien de réinitialisation.'}
+                    : lang === 'fr'
+                    ? 'Entrez votre e-mail pour recevoir un lien de réinitialisation.'
+                    : 'Enter your registered email and we will send a password reset link.'}
                 </p>
                 <input
                   type="email"
@@ -423,7 +453,13 @@ function LoginContent() {
                   disabled={forgotLoading}
                   className="w-full min-h-[46px] rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {forgotLoading ? t.loading : lang === 'ar' ? 'إرسال الرابط' : 'Send Reset Link'}
+                  {forgotLoading
+                    ? t.loading
+                    : lang === 'ar'
+                    ? 'إرسال الرابط'
+                    : lang === 'fr'
+                    ? 'Envoyer le lien'
+                    : 'Send Reset Link'}
                 </button>
               </form>
             )}

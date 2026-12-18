@@ -200,4 +200,60 @@ describe('AuthService Profile & Security Unit Tests', () => {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  describe('register duplicate prevention & password validation', () => {
+    it('should reject registration with already registered phone number', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'existing-user-1',
+        phoneNumber: '+213661234567',
+        email: null,
+        passwordHash: 'hash',
+        googleId: null,
+        role: 'CUSTOMER',
+      });
+
+      await expect(
+        service.register({
+          fullName: 'Duplicate User',
+          phoneNumber: '0661234567',
+          password: 'Password123!',
+          role: 'CUSTOMER' as any,
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('should register a new customer and normalize 9-digit Algerian phone', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create = jest.fn().mockResolvedValue({
+        id: 'new-user-1',
+        fullName: 'Amine Test',
+        email: 'amine@example.com',
+        phoneNumber: '+213661234567',
+        role: 'CUSTOMER',
+        languagePref: 'ar',
+        avatarUrl: null,
+      });
+
+      const res = await service.register({
+        fullName: 'Amine Test',
+        email: 'amine@example.com',
+        phoneNumber: '661234567',
+        password: 'Password123!',
+        role: 'CUSTOMER' as any,
+        languagePref: 'ar',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            phoneNumber: '+213661234567',
+            email: 'amine@example.com',
+            languagePref: 'ar',
+          }),
+        }),
+      );
+      expect(res.user.id).toBe('new-user-1');
+      expect(res.accessToken).toBe('mock_jwt_token');
+    });
+  });
 });

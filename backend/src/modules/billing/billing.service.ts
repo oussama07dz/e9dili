@@ -62,14 +62,7 @@ export class BillingService {
     });
 
     if (!pro) {
-      return {
-        proId: null,
-        businessName: '',
-        walletBalanceCredits: 100,
-        subscriptionTier: 'FREE',
-        subscriptionExpiresAt: null,
-        transactions: [],
-      };
+      throw new ForbiddenException('Only registered artisans have a credit wallet');
     }
 
     return {
@@ -103,13 +96,14 @@ export class BillingService {
     const apiUrl = process.env.CHARGILY_API_URL || 'https://pay.chargily.net/test/api/v2';
     const apiKey = process.env.CHARGILY_API_SECRET;
     const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3001';
+    const locale = dto.lang && ['ar', 'fr', 'en'].includes(dto.lang) ? dto.lang : 'fr';
 
     // If sandbox / test mock mode (e.g. dummy key or local sandbox test)
     if (!apiKey || apiKey.startsWith('test_sk_sandbox')) {
       const mockCheckoutId = `mock_chk_${Date.now()}_${Math.random().toString(36).substring(7)}`;
       return {
         checkoutId: mockCheckoutId,
-        checkoutUrl: `${frontendUrl}/pro/wallet?checkout_id=${mockCheckoutId}&status=sandbox_ready`,
+        checkoutUrl: `${frontendUrl}/${locale}/pro/wallet?checkout_id=${mockCheckoutId}&status=sandbox_ready`,
         amountDzd: pack.priceDzd,
         creditsToAdd: pack.credits,
         paymentMethod: dto.paymentMethod,
@@ -128,8 +122,8 @@ export class BillingService {
           amount: pack.priceDzd,
           currency: 'dzd',
           payment_method: dto.paymentMethod,
-          success_url: `${frontendUrl}/pro/wallet?status=success`,
-          failure_url: `${frontendUrl}/pro/wallet?status=failed`,
+          success_url: `${frontendUrl}/${locale}/pro/wallet?status=success`,
+          failure_url: `${frontendUrl}/${locale}/pro/wallet?status=failed`,
           customer_id: pro.userId,
           metadata: {
             proId: pro.id,
@@ -169,38 +163,41 @@ export class BillingService {
       throw new BadRequestException('Chargily secret key not configured');
     }
 
+    if (!signature || typeof signature !== 'string') {
+      throw new BadRequestException('Missing webhook signature');
+    }
+
     const payloadString = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
 
-    // Verify HMAC SHA-256 Signature
+    // Verify HMAC SHA-256 Signature in constant time
     const computedSignature = crypto
       .createHmac('sha256', secret)
       .update(payloadString)
       .digest('hex');
 
-    if (computedSignature !== signature) {
+    const providedBuf = Buffer.from(signature.trim().toLowerCase(), 'utf8');
+    const expectedBuf = Buffer.from(computedSignature.toLowerCase(), 'utf8');
+    if (
+      providedBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(providedBuf, expectedBuf)
+    ) {
       throw new BadRequestException('Signature mismatch: Unauthorized webhook call');
     }
 
-    const event = JSON.parse(payloadString);
+    let event: any;
+    try {
+      event = JSON.parse(payloadString);
+    } catch {
+      throw new BadRequestException('Invalid webhook JSON payload');
+    }
 
     if (event.type === 'checkout.paid') {
       const checkout = event.data;
-      const { proId, creditsToAdd, amountDzd } = checkout.metadata || {};
+      const { proId, creditsToAdd, amountDzd } = checkout?.metadata || {};
+      const parsedCredits = Number(creditsToAdd);
 
-      if (!proId || !creditsToAdd) {
-        throw new BadRequestException('Invalid webhook metadata: missing proId or creditsToAdd');
-      }
-
-      // IDEMPOTENCY CHECK: Ensure checkout has not already been credited
-      const existingTransaction = await this.prisma.walletTransaction.findFirst({
-        where: {
-          chargilyCheckoutId: checkout.id,
-          status: 'COMPLETED',
-        },
-      });
-
-      if (existingTransaction) {
-        return { received: true, message: 'Already processed (idempotent)' };
+      if (!checkout?.id || !proId || !Number.isFinite(parsedCredits) || parsedCredits <= 0) {
+        throw new BadRequestException('Invalid webhook metadata: missing checkout id, proId, or positive creditsToAdd');
       }
 
       const gateway =
@@ -208,28 +205,46 @@ export class BillingService {
           ? PaymentGateway.CHARGILY_CIB
           : PaymentGateway.CHARGILY_EDAHABIA;
 
-      // ATOMIC TRANSACTION: Increment wallet balance + create ledger audit record
-      await this.prisma.$transaction([
-        this.prisma.proProfile.update({
-          where: { id: proId },
-          data: {
-            walletBalanceCredits: { increment: Number(creditsToAdd) },
-          },
-        }),
-        this.prisma.walletTransaction.create({
-          data: {
-            proId,
-            type: TransactionType.WALLET_RECHARGE,
-            creditsDelta: Number(creditsToAdd),
-            amountDzd: Number(amountDzd || 0),
-            paymentGateway: gateway,
-            chargilyCheckoutId: checkout.id,
-            status: 'COMPLETED',
-          },
-        }),
-      ]);
+      // ATOMIC TRANSACTION + DB-level unique constraint idempotency
+      try {
+        const result = await this.prisma.$transaction(async (tx) => {
+          const existingTransaction = await tx.walletTransaction.findUnique({
+            where: { chargilyCheckoutId: String(checkout.id) },
+          });
 
-      return { received: true, credited: Number(creditsToAdd) };
+          if (existingTransaction) {
+            return { received: true, message: 'Already processed (idempotent)' };
+          }
+
+          await tx.walletTransaction.create({
+            data: {
+              proId: String(proId),
+              type: TransactionType.WALLET_RECHARGE,
+              creditsDelta: Math.trunc(parsedCredits),
+              amountDzd: Number(amountDzd || 0),
+              paymentGateway: gateway,
+              chargilyCheckoutId: String(checkout.id),
+              status: 'COMPLETED',
+            },
+          });
+
+          await tx.proProfile.update({
+            where: { id: String(proId) },
+            data: {
+              walletBalanceCredits: { increment: Math.trunc(parsedCredits) },
+            },
+          });
+
+          return { received: true, credited: Math.trunc(parsedCredits) };
+        });
+
+        return result;
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          return { received: true, message: 'Already processed (idempotent)' };
+        }
+        throw err;
+      }
     }
 
     return { received: true, event: event.type };
@@ -247,8 +262,14 @@ export class BillingService {
       throw new ForbiddenException('Pro profile not found');
     }
 
-    // Rough conversion: 1 credit ~= 15 DZD (e.g. 1500 DZD = 100 credits)
-    const estimatedCredits = Math.floor(dto.amountDzd / 15);
+    const matchedPack = CREDIT_PACKS.find(
+      (pack) => pack.id === dto.packId && pack.priceDzd === Number(dto.amountDzd),
+    );
+    if (!matchedPack) {
+      throw new BadRequestException('Selected credit pack does not match the transferred amount');
+    }
+
+    const estimatedCredits = matchedPack.credits;
 
     const transaction = await this.prisma.walletTransaction.create({
       data: {
@@ -258,6 +279,7 @@ export class BillingService {
         amountDzd: dto.amountDzd,
         paymentGateway: PaymentGateway.BARIDIMOB_OFFLINE,
         proofImageUrl: dto.proofImageUrl,
+        notes: dto.notes?.trim() || null,
         status: 'PENDING', // Awaiting admin approval in Admin portal
       },
     });

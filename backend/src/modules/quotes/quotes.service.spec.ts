@@ -13,10 +13,12 @@ describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', (
       proProfile: {
         findUnique: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn(),
       },
       serviceRequest: {
         findUnique: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn(),
       },
       quote: {
         findUnique: jest.fn(),
@@ -25,7 +27,8 @@ describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', (
       walletTransaction: {
         create: jest.fn(),
       },
-      $transaction: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'req-uuid-1' }]),
+      $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -117,5 +120,34 @@ describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', (
         message: 'Devis intervention',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('should atomically prevent double-spend inside $transaction if concurrent update decrements balance first', async () => {
+    prisma.proProfile.findUnique.mockResolvedValue({
+      id: 'pro-uuid-1',
+      kycStatus: KycStatus.APPROVED,
+      walletBalanceCredits: 10,
+    });
+
+    prisma.serviceRequest.findUnique.mockResolvedValue({
+      id: 'req-uuid-1',
+      status: RequestStatus.OPEN,
+      expiresAt: new Date(Date.now() + 1000000),
+      quotesReceivedCount: 1,
+      maxQuotesAllowed: 4,
+      service: { baseLeadCredits: 10 },
+    });
+
+    prisma.quote.findUnique.mockResolvedValue(null);
+    prisma.proProfile.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      service.submitQuote('user-pro-1', {
+        requestId: 'req-uuid-1',
+        estimatedPriceMinDzd: 2500,
+        message: 'Concurrent devis',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.quote.create).not.toHaveBeenCalled();
   });
 });

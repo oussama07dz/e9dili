@@ -7,6 +7,7 @@ import {
   translations,
   Language,
   resolveLanguage,
+  isRtlLang,
   formatServiceName,
   formatCommuneName,
   formatStatus,
@@ -149,11 +150,13 @@ function ProfileContent() {
     setPwdSuccess(null);
     setPwdError(null);
 
-    if (newPassword.length < 6) {
+    if (newPassword.length < 8) {
       setPwdError(
         lang === 'ar'
-          ? 'يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل'
-          : 'Password must be at least 6 characters'
+          ? 'يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل'
+          : lang === 'fr'
+          ? 'Le nouveau mot de passe doit contenir au moins 8 caractères'
+          : 'New password must be at least 8 characters'
       );
       return;
     }
@@ -179,7 +182,6 @@ function ProfileContent() {
   const handleLogout = () => {
     clearAuthSession();
     router.push(`/${lang}`);
-    router.refresh();
   };
 
   if (loading || !user) {
@@ -229,16 +231,28 @@ function ProfileContent() {
               {lang === 'ar' ? `مرحباً، ${firstName}` : lang === 'fr' ? `Bonjour, ${firstName}` : `Hi, ${firstName}`}
             </h1>
             <p className="text-sm text-text-secondary mt-0.5">
-              {lang === 'ar'
-                ? 'تابع طلباتك أو أضف طلباً جديداً'
+              {user.role === 'CUSTOMER'
+                ? lang === 'ar'
+                  ? 'تابع طلباتك أو أضف طلباً جديداً'
+                  : lang === 'fr'
+                  ? 'Suivez vos demandes ou ajoutez-en une nouvelle'
+                  : 'Track your requests or post a new one'
+                : user.role === 'PRO'
+                ? lang === 'ar'
+                  ? 'إدارة إعدادات حسابك المهني والأمان'
+                  : lang === 'fr'
+                  ? 'Gérez vos paramètres professionnels et votre sécurité'
+                  : 'Manage your artisan account settings and security'
+                : lang === 'ar'
+                ? 'إدارة إعدادات حساب المشرف'
                 : lang === 'fr'
-                ? 'Suivez vos demandes ou ajoutez-en une nouvelle'
-                : 'Track your requests or post a new one'}
+                ? 'Gérez les paramètres de votre compte administrateur'
+                : 'Manage your administrator account settings'}
             </p>
           </div>
           {user.role === 'CUSTOMER' ? (
             <Link
-              href={`/${lang}/request/reparation-climatiseur`}
+              href={`/${lang}/request`}
               className="min-h-[44px] bg-primary-container text-on-primary hover:bg-brand-emerald px-4 py-2 rounded-lg font-semibold text-sm shadow-sm transition-all active:scale-95 whitespace-nowrap flex items-center gap-1"
             >
               <span>+ {lang === 'ar' ? 'طلب خدمة' : t.postNewRequest}</span>
@@ -260,17 +274,38 @@ function ProfileContent() {
           )}
         </section>
 
-        {/* 2. Privacy Reminder */}
-        <section className="bg-surface-tint-teal rounded-xl px-4 py-3 flex items-start gap-2.5">
-          <span className="material-symbols-outlined text-secondary text-[20px] mt-0.5 shrink-0">
-            shield_lock
-          </span>
-          <p className="text-xs sm:text-sm text-on-secondary-fixed-variant leading-relaxed">
-            {lang === 'ar'
-              ? 'رقم هاتفك يبقى مخفياً تماماً حتى تقبل عرض أحد الحرفيين'
-              : t.clientPhoneMasked}
-          </p>
-        </section>
+        {/* 2. Privacy / Role Notice */}
+        {user.role === 'CUSTOMER' ? (
+          <section className="bg-surface-tint-teal rounded-xl px-4 py-3 flex items-start gap-2.5">
+            <span className="material-symbols-outlined text-secondary text-[20px] mt-0.5 shrink-0">
+              shield_lock
+            </span>
+            <p className="text-xs sm:text-sm text-on-secondary-fixed-variant leading-relaxed">
+              {lang === 'ar'
+                ? 'رقم هاتفك يبقى مخفياً تماماً حتى تقبل عرض أحد الحرفيين'
+                : t.clientPhoneMasked}
+            </p>
+          </section>
+        ) : (
+          <section className="bg-surface-tint-teal rounded-xl px-4 py-3 flex items-start gap-2.5">
+            <span className="material-symbols-outlined text-secondary text-[20px] mt-0.5 shrink-0">
+              verified_user
+            </span>
+            <p className="text-xs sm:text-sm text-on-secondary-fixed-variant leading-relaxed">
+              {user.role === 'PRO'
+                ? lang === 'ar'
+                  ? 'حساب مهني: يمكنك تحديث نطاق التغطية والملف المهني والمحفظة من لوحة الحرفي.'
+                  : lang === 'fr'
+                  ? 'Compte artisan : gérez votre zone de couverture, votre profil pro et votre portefeuille depuis votre tableau de bord.'
+                  : 'Artisan account: manage your service zone, pro profile, and wallet from your Pro dashboard.'
+                : lang === 'ar'
+                ? 'حساب مشرف: انتقل إلى لوحة الإدارة لمراجعة ملفات التوثيق وإيصالات الشحن وتفعيل الولايات.'
+                : lang === 'fr'
+                ? 'Compte administrateur : accédez au panneau admin pour valider les dossiers KYC, reçus et wilayas.'
+                : 'Administrator account: open the admin panel to review KYC submissions, slips, and wilayas.'}
+            </p>
+          </section>
+        )}
 
         {/* 3. Open Requests Section */}
         {user.role === 'CUSTOMER' && (
@@ -399,7 +434,7 @@ function ProfileContent() {
                     className="min-h-[40px] px-2 text-secondary text-xs font-semibold hover:underline flex items-center gap-1 whitespace-nowrap"
                   >
                     <span>{lang === 'ar' ? 'التفاصيل' : 'Détails'}</span>
-                    <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+                    <span className="material-symbols-outlined text-[16px]">{isRtlLang(lang) ? 'chevron_left' : 'chevron_right'}</span>
                   </Link>
                 </div>
               ))}
@@ -441,7 +476,7 @@ function ProfileContent() {
                   </div>
                 </div>
                 <span className="material-symbols-outlined text-text-tertiary text-[20px]">
-                  {openSection === 'info' ? 'expand_less' : 'chevron_left'}
+                  {openSection === 'info' ? 'expand_less' : isRtlLang(lang) ? 'chevron_left' : 'chevron_right'}
                 </span>
               </button>
 
@@ -522,7 +557,7 @@ function ProfileContent() {
                     {lang === 'ar' ? 'العربية' : lang === 'fr' ? 'Français' : 'English'}
                   </span>
                   <span className="material-symbols-outlined text-text-tertiary text-[20px]">
-                    {openSection === 'lang' ? 'expand_less' : 'chevron_left'}
+                    {openSection === 'lang' ? 'expand_less' : isRtlLang(lang) ? 'chevron_left' : 'chevron_right'}
                   </span>
                 </div>
               </button>
@@ -564,7 +599,7 @@ function ProfileContent() {
                   </p>
                 </div>
                 <span className="material-symbols-outlined text-text-tertiary text-[20px]">
-                  {openSection === 'security' ? 'expand_less' : 'chevron_left'}
+                  {openSection === 'security' ? 'expand_less' : isRtlLang(lang) ? 'chevron_left' : 'chevron_right'}
                 </span>
               </button>
 
@@ -618,11 +653,17 @@ function ProfileContent() {
                   <div>
                     <p className="text-sm font-bold text-primary">{t.joinPro}</p>
                     <p className="text-xs text-text-secondary">
-                      {lang === 'ar' ? 'استقبل طلبات الزبائن في ولايتك' : 'Receive local service requests'}
+                      {lang === 'ar'
+                        ? 'استقبل طلبات الزبائن في ولايتك'
+                        : lang === 'fr'
+                        ? 'Recevez des demandes locales dans votre wilaya'
+                        : 'Receive local service requests'}
                     </p>
                   </div>
                 </div>
-                <span className="material-symbols-outlined text-text-tertiary text-[20px]">chevron_left</span>
+                <span className="material-symbols-outlined text-text-tertiary text-[20px]">
+                  {isRtlLang(lang) ? 'chevron_left' : 'chevron_right'}
+                </span>
               </Link>
             )}
 

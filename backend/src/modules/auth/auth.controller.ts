@@ -1,4 +1,5 @@
-import { Controller, Post, Body, Get, Patch, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, Get, Patch, UseGuards, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
@@ -12,6 +13,7 @@ import {
 } from './dto/auth-extra.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { clearGuestClaimCookie } from '../../common/utils/guest-cookie.util';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -22,23 +24,38 @@ export class AuthController {
   @ApiOperation({ summary: 'Register a new customer or artisan' })
   @ApiResponse({ status: 201, description: 'User successfully registered with JWT' })
   @ApiResponse({ status: 409, description: 'Email or phone number already exists' })
-  async register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  async register(
+    @Body() dto: RegisterDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.register(dto);
+    clearGuestClaimCookie(res);
+    return result;
   }
 
   @Post('login')
   @ApiOperation({ summary: 'Login with Email or Phone Number + Password' })
   @ApiResponse({ status: 200, description: 'Login successful with JWT access token' })
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
-  async login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  async login(
+    @Body() dto: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.login(dto);
+    clearGuestClaimCookie(res);
+    return result;
   }
 
   @Post('google')
   @ApiOperation({ summary: '1-Click Google OAuth login/registration with Google Identity Services' })
   @ApiResponse({ status: 200, description: 'Google authentication successful with JWT' })
-  async googleAuth(@Body() dto: GoogleAuthDto) {
-    return this.authService.googleAuth(dto);
+  async googleAuth(
+    @Body() dto: GoogleAuthDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.googleAuth(dto);
+    clearGuestClaimCookie(res);
+    return result;
   }
 
   @Post('forgot-password')

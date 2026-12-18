@@ -7,13 +7,16 @@ import {
   translations,
   Language,
   resolveLanguage,
+  isRtlLang,
   formatServiceName,
+  formatCategoryName,
   formatCommuneName,
   formatWilayaName,
   formatStatus,
   formatUrgency,
 } from '@/lib/translations';
 import {
+  fetchCategories,
   fetchCommunes,
   fetchWilayas,
   fetchCustomerRequests,
@@ -21,15 +24,67 @@ import {
   setAuthSession,
   clearAuthSession,
 } from '@/lib/api';
+import {
+  CatalogCategory,
+  FALLBACK_CATEGORIES,
+  getCategoryMaterialIcon,
+} from '@/lib/catalog';
 import MobileBottomNav from '@/components/MobileBottomNav';
+
+function pickDefaultCommune(list: any[], wilaya?: any): string {
+  if (!Array.isArray(list) || list.length === 0) return '';
+  if (wilaya) {
+    const wFr = String(wilaya.nameFr || '').trim().toLowerCase();
+    const wAr = String(wilaya.nameAr || '').trim();
+    const center = list.find(
+      (c) =>
+        (wFr && String(c.nameFr || '').trim().toLowerCase() === wFr) ||
+        (wAr && String(c.nameAr || '').trim() === wAr)
+    );
+    if (center) return String(center.id);
+  }
+  return String(list[0].id);
+}
 
 // --- CUSTOMER DASHBOARD (Rendered when signed in as CUSTOMER) ---
 function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; currentUser: any; notice?: string | null }) {
+  const router = useRouter();
   const t = translations[lang] || translations.ar;
   const [requests, setRequests] = useState<any[]>([]);
+  const [categories, setCategories] = useState<CatalogCategory[]>(FALLBACK_CATEGORIES);
+  const [communes, setCommunes] = useState<any[]>([]);
+  const [selectedCommune, setSelectedCommune] = useState<string>('');
+  const [activeWilayaName, setActiveWilayaName] = useState<string>(
+    lang === 'ar' ? 'الجزائر' : lang === 'fr' ? 'Algérie' : 'Algeria'
+  );
+  const [problemText, setProblemText] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    fetchCategories()
+      .then((cats) => {
+        if (Array.isArray(cats) && cats.length > 0) {
+          setCategories(cats);
+        }
+      })
+      .catch(() => {});
+
+    fetchWilayas(true)
+      .then(async (wList) => {
+        const firstWilaya = Array.isArray(wList) && wList.length > 0 ? wList[0] : null;
+        if (!firstWilaya) return;
+        setActiveWilayaName(formatWilayaName(firstWilaya, lang));
+        const cList = await fetchCommunes(firstWilaya.code).catch(() => []);
+        const activeCommunes = Array.isArray(cList)
+          ? cList.filter((commune: any) => commune.isActive !== false)
+          : [];
+        if (activeCommunes.length > 0) {
+          setCommunes(activeCommunes);
+          setSelectedCommune(pickDefaultCommune(activeCommunes, firstWilaya));
+        }
+      })
+      .catch(() => {});
+
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
       setLoading(false);
@@ -42,37 +97,27 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
           setRequests(data);
         }
       })
-      .catch((err) => {
-        console.error('Error fetching customer requests:', err);
-      })
+      .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [lang]);
+
+  const handleQuickSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const params = new URLSearchParams();
+    if (selectedCommune) params.set('communeId', selectedCommune);
+    if (problemText.trim()) params.set('problem', problemText.trim());
+    const qs = params.toString();
+    router.push(`/${lang}/request${qs ? `?${qs}` : ''}`);
+  };
 
   const openRequests = requests.filter((r) => r.status !== 'COMPLETED' && r.status !== 'CANCELLED');
   const completedRequests = requests.filter((r) => r.status === 'COMPLETED' || r.status === 'CANCELLED');
 
-  const shortcuts = [
-    {
-      slug: 'reparation-fuite-eau',
-      icon: 'plumbing',
-      title: lang === 'ar' ? 'الترصيص والتدفئة' : t.catPlumbing,
-    },
-    {
-      slug: 'panne-electrique-urgence',
-      icon: 'bolt',
-      title: lang === 'ar' ? 'الكهرباء المنزلية' : t.catElectrical,
-    },
-    {
-      slug: 'reparation-climatiseur',
-      icon: 'ac_unit',
-      title: lang === 'ar' ? 'التكييف والتبريد' : t.catHvac,
-    },
-    {
-      slug: 'depannage-machine-a-laver',
-      icon: 'kitchen',
-      title: lang === 'ar' ? 'تصليح الأجهزة' : t.catAppliance,
-    },
-  ];
+  const shortcuts = categories.map((cat) => ({
+    categorySlug: cat.slug,
+    icon: getCategoryMaterialIcon(cat.iconName || cat.slug),
+    title: formatCategoryName(cat, lang),
+  }));
 
   const firstName = (currentUser?.fullName || '').split(' ')[0] || (lang === 'ar' ? 'أمين' : 'Client');
 
@@ -108,7 +153,7 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
           </div>
           <div className="flex items-center gap-3">
             <Link
-              href={`/${lang}/request/reparation-climatiseur`}
+              href={`/${lang}/request`}
               className="min-h-[46px] px-5 py-2.5 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
             >
               <span className="material-symbols-outlined text-[20px]">add</span>
@@ -138,20 +183,95 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
           </p>
         </section>
 
+        {/* Quick Search Bar */}
+        <section className="bg-surface-container-lowest rounded-2xl p-4 sm:p-5 border border-border-subtle elevation-1 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-primary">
+              {lang === 'ar'
+                ? 'ابحث عن خدمة أو حرفي قريب منك'
+                : lang === 'fr'
+                ? 'Rechercher un service ou un artisan'
+                : 'Search for a service or local pro'}
+            </h2>
+            <span className="text-xs font-medium text-text-secondary">{activeWilayaName}</span>
+          </div>
+          <form onSubmit={handleQuickSearch} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="sm:col-span-6">
+              <label className="sr-only" htmlFor="customer-search-input">
+                {lang === 'ar'
+                  ? 'أوصف المشكل أو الخدمة المطلوبة'
+                  : lang === 'fr'
+                  ? 'Décrivez votre problème ou service'
+                  : 'Describe your problem or service'}
+              </label>
+              <input
+                id="customer-search-input"
+                type="text"
+                value={problemText}
+                onChange={(e) => setProblemText(e.target.value)}
+                placeholder={
+                  lang === 'ar'
+                    ? 'مثال: تسرب مياه، عطب كهربائي، تصليح مكيف...'
+                    : lang === 'fr'
+                    ? 'Ex: fuite d’eau, panne électrique, clim...'
+                    : 'e.g. water leak, electrical fault, AC repair...'
+                }
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-surface-canvas border border-border-strong text-sm text-on-surface placeholder:text-text-tertiary focus:border-primary-container focus:ring-1 focus:ring-primary-container outline-none"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="sr-only" htmlFor="customer-commune-select">
+                {lang === 'ar'
+                  ? 'اختر البلدية'
+                  : lang === 'fr'
+                  ? 'Sélectionnez la commune'
+                  : 'Select Commune'}
+              </label>
+              <select
+                id="customer-commune-select"
+                value={selectedCommune}
+                onChange={(e) => setSelectedCommune(e.target.value)}
+                className="w-full min-h-[44px] ps-3.5 pe-10 rounded-xl bg-surface-canvas border border-border-strong text-sm text-on-surface focus:border-primary-container focus:ring-1 focus:ring-primary-container cursor-pointer outline-none"
+              >
+                {communes.length === 0 ? (
+                  <option value="">
+                    {lang === 'ar' ? 'البلدية' : lang === 'fr' ? 'Commune' : 'Commune'}
+                  </option>
+                ) : (
+                  communes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {formatCommuneName(c, lang)}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <button
+                type="submit"
+                className="w-full min-h-[44px] px-4 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">search</span>
+                <span>{lang === 'ar' ? 'اطلب الخدمة' : lang === 'fr' ? 'Demander' : 'Request'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
         {/* Quick Service Shortcuts */}
         <section className="space-y-3">
           <h2 className="text-lg font-bold text-primary">
             {lang === 'ar' ? 'خدمات سريعة' : t.quickServices}
           </h2>
-          <div className="flex md:grid md:grid-cols-4 gap-3 overflow-x-auto no-scrollbar pb-1 snap-x">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {shortcuts.map((s) => (
               <Link
-                key={s.slug}
-                href={`/${lang}/request/${s.slug}`}
-                className="snap-start shrink-0 md:shrink min-h-[52px] bg-surface-container-lowest border border-border-subtle rounded-xl px-4 py-3.5 flex items-center gap-3 hover:border-primary-container hover:bg-surface-tint-teal transition-all"
+                key={s.categorySlug}
+                href={`/${lang}/request?category=${encodeURIComponent(s.categorySlug)}${selectedCommune ? `&communeId=${selectedCommune}` : ''}`}
+                className="min-w-0 min-h-[56px] bg-surface-container-lowest border border-border-subtle rounded-xl px-3.5 py-3 flex items-center gap-2.5 hover:border-primary-container hover:bg-surface-tint-teal transition-all"
               >
-                <span className="material-symbols-outlined text-[22px] text-secondary">{s.icon}</span>
-                <span className="text-sm font-semibold text-on-surface whitespace-nowrap">{s.title}</span>
+                <span className="material-symbols-outlined text-[22px] text-secondary shrink-0">{s.icon}</span>
+                <span className="text-xs sm:text-sm font-semibold text-on-surface leading-snug">{s.title}</span>
               </Link>
             ))}
           </div>
@@ -191,7 +311,7 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
                 </div>
               </div>
               <Link
-                href={`/${lang}/request/reparation-climatiseur`}
+                href={`/${lang}/request`}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold whitespace-nowrap transition-all"
               >
                 {t.postNewRequest}
@@ -306,7 +426,9 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
                     className="min-h-[40px] px-3 text-secondary text-xs font-semibold hover:underline flex items-center gap-1 whitespace-nowrap"
                   >
                     <span>{lang === 'ar' ? 'التفاصيل' : lang === 'fr' ? 'Détails' : 'Details'}</span>
-                    <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+                    <span className="material-symbols-outlined text-[16px]">
+                      {isRtlLang(lang) ? 'chevron_left' : 'chevron_right'}
+                    </span>
                   </Link>
                 </div>
               ))}
@@ -324,55 +446,45 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
 function PublicLandingPage({ lang }: { lang: Language }) {
   const router = useRouter();
   const [communes, setCommunes] = useState<any[]>([]);
+  const [categories, setCategories] = useState<CatalogCategory[]>(FALLBACK_CATEGORIES);
   const [selectedCommune, setSelectedCommune] = useState<string>('');
   const [activeWilayaName, setActiveWilayaName] = useState<string>(
-    lang === 'ar' ? 'ولاية بسكرة' : lang === 'fr' ? 'Wilaya de Biskra' : 'Biskra Wilaya'
+    lang === 'ar' ? 'ولايتك' : lang === 'fr' ? 'votre wilaya' : 'your area'
   );
   const [problemText, setProblemText] = useState<string>('');
 
   useEffect(() => {
+    fetchCategories()
+      .then((cats) => {
+        if (Array.isArray(cats) && cats.length > 0) {
+          setCategories(cats);
+        }
+      })
+      .catch(() => {});
+
     fetchWilayas(true)
-      .then((wList) => {
+      .then(async (wList) => {
         const firstWilaya = Array.isArray(wList) && wList.length > 0 ? wList[0] : null;
-        if (firstWilaya) {
-          setActiveWilayaName(formatWilayaName(firstWilaya, lang));
+        if (!firstWilaya) return;
+        setActiveWilayaName(formatWilayaName(firstWilaya, lang));
+        const cList = await fetchCommunes(firstWilaya.code).catch(() => []);
+        const activeCommunes = Array.isArray(cList)
+          ? cList.filter((commune: any) => commune.isActive !== false)
+          : [];
+        if (activeCommunes.length > 0) {
+          setCommunes(activeCommunes);
+          setSelectedCommune(pickDefaultCommune(activeCommunes, firstWilaya));
         }
-        const activeCode = firstWilaya ? firstWilaya.code : 7;
-        return fetchCommunes(activeCode);
       })
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setCommunes(data);
-          setSelectedCommune(String(data[0].id));
-        }
-      })
-      .catch(() => {
-        fetchCommunes(7).then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setCommunes(data);
-            setSelectedCommune(String(data[0].id));
-          }
-        });
-      });
+      .catch(() => {});
   }, [lang]);
 
-  const routeToRequestWizard = (slugOverride?: string) => {
-    const query = problemText.toLowerCase();
-    let targetSlug = slugOverride || 'reparation-climatiseur';
-    if (!slugOverride) {
-      if (query.includes('ماء') || query.includes('ترصيص') || query.includes('سباك') || query.includes('سخان') || query.includes('plomb') || query.includes('fuite')) {
-        targetSlug = 'reparation-fuite-eau';
-      } else if (query.includes('كهرب') || query.includes('تريسيتي') || query.includes('electr')) {
-        targetSlug = 'panne-electrique-urgence';
-      } else if (query.includes('غسال') || query.includes('ثلاج') || query.includes('أجهزة') || query.includes('machine') || query.includes('frigo')) {
-        targetSlug = 'depannage-machine-a-laver';
-      }
-    }
+  const routeToRequestWizard = () => {
     const params = new URLSearchParams();
     if (selectedCommune) params.set('communeId', selectedCommune);
     if (problemText.trim()) params.set('problem', problemText.trim());
     const qs = params.toString();
-    router.push(`/${lang}/request/${targetSlug}${qs ? `?${qs}` : ''}`);
+    router.push(`/${lang}/request${qs ? `?${qs}` : ''}`);
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
@@ -380,28 +492,11 @@ function PublicLandingPage({ lang }: { lang: Language }) {
     routeToRequestWizard();
   };
 
-  const shortcuts = [
-    {
-      slug: 'reparation-fuite-eau',
-      icon: 'plumbing',
-      title: lang === 'ar' ? 'الترصيص والتدفئة' : lang === 'fr' ? 'Plomberie & Chauffage' : 'Plumbing & Heating',
-    },
-    {
-      slug: 'panne-electrique-urgence',
-      icon: 'bolt',
-      title: lang === 'ar' ? 'الكهرباء المنزلية' : lang === 'fr' ? 'Électricité Générale' : 'Electrical Systems',
-    },
-    {
-      slug: 'reparation-climatiseur',
-      icon: 'ac_unit',
-      title: lang === 'ar' ? 'التكييف والتبريد' : lang === 'fr' ? 'Climatisation & Froid' : 'HVAC & Cooling',
-    },
-    {
-      slug: 'depannage-machine-a-laver',
-      icon: 'kitchen',
-      title: lang === 'ar' ? 'تصليح الأجهزة الكهرومنزلية' : lang === 'fr' ? 'Dépannage Électroménager' : 'Appliance Repair',
-    },
-  ];
+  const shortcuts = categories.map((cat) => ({
+    categorySlug: cat.slug,
+    icon: getCategoryMaterialIcon(cat.iconName || cat.slug),
+    title: formatCategoryName(cat, lang),
+  }));
 
   return (
     <div className="flex-1 flex flex-col bg-surfaceLight pb-24 md:pb-0">
@@ -463,7 +558,11 @@ function PublicLandingPage({ lang }: { lang: Language }) {
                   {/* Problem Input */}
                   <div className="sm:col-span-7">
                     <label className="sr-only" htmlFor="problem-input">
-                      {lang === 'ar' ? 'أوصف المشكل أو الخدمة المطلوبة' : 'Describe your problem'}
+                      {lang === 'ar'
+                        ? 'أوصف المشكل أو الخدمة المطلوبة'
+                        : lang === 'fr'
+                        ? 'Décrivez votre problème ou le service souhaité'
+                        : 'Describe your problem'}
                     </label>
                     <input
                       id="problem-input"
@@ -484,13 +583,17 @@ function PublicLandingPage({ lang }: { lang: Language }) {
                   {/* Commune Selector */}
                   <div className="sm:col-span-5">
                     <label className="sr-only" htmlFor="commune-select">
-                      {lang === 'ar' ? 'اختر البلدية' : 'Select Commune'}
+                      {lang === 'ar'
+                        ? 'اختر البلدية'
+                        : lang === 'fr'
+                        ? 'Sélectionnez la commune'
+                        : 'Select Commune'}
                     </label>
                     <select
                       id="commune-select"
                       value={selectedCommune}
                       onChange={(e) => setSelectedCommune(e.target.value)}
-                      className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-sandBorder text-sm sm:text-base text-inkPrimary focus:border-tealPalm focus:ring-1 focus:ring-tealPalm cursor-pointer outline-none"
+                      className="w-full min-h-[48px] ps-4 pe-10 rounded-xl bg-white border border-sandBorder text-sm sm:text-base text-inkPrimary focus:border-tealPalm focus:ring-1 focus:ring-tealPalm cursor-pointer outline-none"
                     >
                       {communes.length === 0 ? (
                         <option value="">
@@ -547,7 +650,9 @@ function PublicLandingPage({ lang }: { lang: Language }) {
                   <span className="text-xs font-semibold text-inkSecondary">
                     {lang === 'ar'
                       ? `خريطة الحرفيين القريبين — ${activeWilayaName}`
-                      : `Artisans à proximité — ${activeWilayaName}`}
+                      : lang === 'fr'
+                      ? `Artisans à proximité — ${activeWilayaName}`
+                      : `Nearby artisans — ${activeWilayaName}`}
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-tealPalm">
                     <span className="w-2 h-2 rounded-full bg-tealPalm animate-pulse" />
@@ -556,7 +661,13 @@ function PublicLandingPage({ lang }: { lang: Language }) {
                 </div>
 
                 <svg
-                  aria-label={lang === 'ar' ? 'رسم توضيحي لمواقع الحرفيين القريبين' : 'Nearby artisans map'}
+                  aria-label={
+                    lang === 'ar'
+                      ? 'رسم توضيحي لمواقع الحرفيين القريبين'
+                      : lang === 'fr'
+                      ? 'Carte illustrative des artisans à proximité'
+                      : 'Nearby artisans map'
+                  }
                   className="w-full h-auto rounded-xl bg-[#faf9f5] border border-sandBorder"
                   role="img"
                   viewBox="0 0 440 320"
@@ -605,18 +716,18 @@ function PublicLandingPage({ lang }: { lang: Language }) {
           </h2>
         </div>
 
-        {/* Mobile snap-scroll strip / Desktop 4-col grid */}
-        <div className="flex md:grid md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 md:mx-0 md:px-0 snap-x">
+        {/* Mobile 2x2 grid / Desktop 4-col grid */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
           {shortcuts.map((item) => (
             <Link
-              key={item.slug}
-              href={`/${lang}/request/${item.slug}${selectedCommune ? `?communeId=${selectedCommune}` : ''}`}
-              className="group snap-start shrink-0 md:shrink bg-white border border-sandBorder rounded-2xl p-4 sm:p-6 flex md:flex-col items-center md:items-start gap-3 sm:gap-4 hover:border-tealPalm transition-colors md:min-h-[120px]"
+              key={item.categorySlug}
+              href={`/${lang}/request?category=${encodeURIComponent(item.categorySlug)}${selectedCommune ? `&communeId=${selectedCommune}` : ''}`}
+              className="group min-w-0 bg-white border border-sandBorder rounded-2xl p-3.5 sm:p-6 flex md:flex-col items-center md:items-start gap-2.5 sm:gap-4 hover:border-tealPalm transition-colors md:min-h-[120px]"
             >
               <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-sandLight text-tealPalm flex items-center justify-center group-hover:bg-tealPalm group-hover:text-white transition-colors shrink-0">
                 <span className="material-symbols-outlined text-[22px] sm:text-[24px]">{item.icon}</span>
               </div>
-              <span className="text-sm sm:text-lg font-semibold text-inkPrimary whitespace-nowrap md:whitespace-normal">
+              <span className="text-xs sm:text-lg font-semibold text-inkPrimary leading-snug">
                 {item.title}
               </span>
             </Link>

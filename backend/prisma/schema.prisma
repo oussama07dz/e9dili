@@ -318,8 +318,9 @@ model WalletTransaction {
   creditsDelta       Int             @map("credits_delta")
   amountDzd          Decimal         @default(0.00) @map("amount_dzd") @db.Decimal(10, 2)
   paymentGateway     PaymentGateway? @map("payment_gateway")
-  chargilyCheckoutId String?         @map("chargily_checkout_id")
+  chargilyCheckoutId String?         @unique @map("chargily_checkout_id")
   proofImageUrl      String?         @map("proof_image_url")
+  notes              String?
   status             String          @default("COMPLETED")
   createdAt          DateTime        @default(now()) @map("created_at")
 

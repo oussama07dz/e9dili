@@ -1,5 +1,5 @@
-import { IsIn, IsNotEmpty, IsString } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RechargePackDto {
   @ApiProperty({
@@ -20,4 +20,14 @@ export class RechargePackDto {
   @IsNotEmpty()
   @IsIn(['edahabia', 'cib'])
   paymentMethod: string;
+
+  @ApiPropertyOptional({
+    example: 'fr',
+    description: 'UI locale for redirect URLs (ar, fr, en)',
+    default: 'fr',
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(['ar', 'fr', 'en'])
+  lang?: string;
 }

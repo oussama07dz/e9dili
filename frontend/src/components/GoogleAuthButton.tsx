@@ -37,6 +37,8 @@ export default function GoogleAuthButton({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const renderedWidthRef = useRef<number>(0);
   const renderedLangRef = useRef<string>('');
+  const initializedKeyRef = useRef<string>('');
+  const credentialHandlerRef = useRef<(response: { credential?: string }) => void>(() => {});
 
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
@@ -98,6 +100,10 @@ export default function GoogleAuthButton({
     [lang, role, redirectUrl, preventRedirect, router, onSuccess, onError, onLoadingChange],
   );
 
+  useEffect(() => {
+    credentialHandlerRef.current = handleCredentialResponse;
+  }, [handleCredentialResponse]);
+
   // Load Google Identity Services script
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -156,12 +162,16 @@ export default function GoogleAuthButton({
     }
 
     try {
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        callback: handleCredentialResponse,
-        cancel_on_tap_outside: true,
-        auto_select: false,
-      });
+      const initKey = `${clientId}:${lang}`;
+      if (initializedKeyRef.current !== initKey) {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: (resp: { credential?: string }) => credentialHandlerRef.current(resp),
+          cancel_on_tap_outside: true,
+          auto_select: false,
+        });
+        initializedKeyRef.current = initKey;
+      }
 
       containerRef.current.innerHTML = '';
       window.google.accounts.id.renderButton(containerRef.current, {
@@ -179,7 +189,7 @@ export default function GoogleAuthButton({
     } catch (err) {
       console.error('Failed to render Google button:', err);
     }
-  }, [clientId, handleCredentialResponse, lang, mode]);
+  }, [clientId, lang, mode]);
 
   // Initial render when script loads
   useEffect(() => {

@@ -28,6 +28,7 @@ export default function ProShell({
 
   const [user, setUser] = useState<any>(null);
   const [proProfile, setProProfile] = useState<any>(null);
+  const [profileLoading, setProfileLoading] = useState<boolean>(creditsOverride === undefined);
   const [kycStatus, setKycStatus] = useState<string>(kycStatusOverride || 'UNSUBMITTED');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -42,12 +43,19 @@ export default function ProShell({
     }
     const token = localStorage.getItem('eqdili_token');
     if (token) {
-      fetchProProfile(token).then((p) => {
-        if (p) setProProfile(p);
-      }).catch(() => {});
-      fetchKycStatus(token).then((k) => {
-        if (k?.kycStatus) setKycStatus(k.kycStatus);
-      }).catch(() => {});
+      fetchProProfile(token)
+        .then((p) => {
+          if (p) setProProfile(p);
+        })
+        .catch(() => {})
+        .finally(() => setProfileLoading(false));
+      fetchKycStatus(token)
+        .then((k) => {
+          if (k?.kycStatus) setKycStatus(k.kycStatus);
+        })
+        .catch(() => {});
+    } else {
+      setProfileLoading(false);
     }
   }, []);
 
@@ -55,18 +63,20 @@ export default function ProShell({
     if (kycStatusOverride) setKycStatus(kycStatusOverride);
   }, [kycStatusOverride]);
 
-  const effectiveCredits =
+  const resolvedCredits =
     creditsOverride !== undefined
       ? creditsOverride
-      : proProfile?.walletBalanceCredits ?? user?.proProfile?.walletBalanceCredits ?? 0;
+      : proProfile?.walletBalanceCredits ?? user?.proProfile?.walletBalanceCredits;
+  const effectiveCreditsDisplay =
+    resolvedCredits !== undefined ? String(resolvedCredits) : profileLoading ? '...' : '0';
 
   const displayName =
     proProfile?.businessName ||
     user?.fullName ||
     (lang === 'ar' ? 'حرفي اقضيلي' : 'Artisan Eqdili');
 
-  const switchLanguage = () => {
-    const nextLang: Language = lang === 'ar' ? 'fr' : lang === 'fr' ? 'en' : 'ar';
+  const switchLanguage = (nextLang: Language) => {
+    if (nextLang === lang) return;
     const segs = (pathname || '').split('/').filter(Boolean);
     if (['ar', 'fr', 'en'].includes(segs[0])) {
       segs[0] = nextLang;
@@ -79,7 +89,6 @@ export default function ProShell({
   const handleLogout = () => {
     clearAuthSession();
     router.push(`/${lang}`);
-    router.refresh();
   };
 
   const navItems = [
@@ -129,22 +138,22 @@ export default function ProShell({
       <header className="sticky top-0 z-40 w-full bg-surface-container-lowest shadow-sm">
         <div className="max-w-[1440px] mx-auto flex justify-between items-center w-full px-4 sm:px-6 h-16 gap-3">
           {/* Start side: Drawer button (mobile) + Brand + Identity/KYC */}
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              aria-label={lang === 'ar' ? 'فتح القائمة' : 'Open menu'}
-              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-primary hover:bg-surface-subtle transition-colors"
+              aria-label={lang === 'ar' ? 'فتح القائمة' : lang === 'fr' ? 'Ouvrir le menu' : 'Open menu'}
+              className="md:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-primary hover:bg-surface-subtle transition-colors shrink-0"
             >
               <span className="material-symbols-outlined">menu</span>
             </button>
 
             <Link
               href={`/${lang}/pro`}
-              className="flex items-center gap-2.5 rounded-lg px-1 py-1 shrink-0"
+              className="flex items-center gap-2 rounded-lg px-1 py-1 shrink-0"
             >
-              <EqdiliMark className="w-9 h-9" />
-              <span className="text-xl font-bold tracking-tight text-primary">
+              <EqdiliMark className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
+              <span className="text-lg sm:text-xl font-bold tracking-tight text-primary whitespace-nowrap">
                 {t.brand}
               </span>
             </Link>
@@ -165,33 +174,52 @@ export default function ProShell({
             </div>
           </div>
 
-          {/* End side: Credit Balance Pill + Top-up + Language Switch */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="flex items-center gap-2 bg-surface-tint-teal px-3 py-1.5 rounded-full">
-              <span className="material-symbols-outlined text-[18px] text-secondary">
+          {/* End side: Credit Balance Pill + Top-up + 3-Language Switcher */}
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <Link
+              href={`/${lang}/pro/wallet`}
+              className="flex items-center gap-1.5 sm:gap-2 bg-surface-tint-teal px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-secondary-container/50 transition-colors"
+              title={t.walletBalance}
+            >
+              <span className="material-symbols-outlined text-[17px] sm:text-[18px] text-secondary shrink-0">
                 account_balance_wallet
               </span>
-              <span className="text-xs sm:text-sm font-semibold text-primary whitespace-nowrap">
-                {lang === 'ar'
-                  ? `الرصيد: ${effectiveCredits} نقطة`
-                  : `${effectiveCredits} ${t.points}`}
+              <span className="sm:hidden text-xs font-bold text-primary whitespace-nowrap tabular-nums">
+                {effectiveCreditsDisplay}
               </span>
-              <Link
-                href={`/${lang}/pro/wallet`}
-                className="hidden sm:inline-flex bg-primary-container hover:bg-brand-emerald text-on-primary text-xs font-semibold px-3 py-1 rounded-full transition-colors"
-              >
+              <span className="hidden sm:inline text-xs sm:text-sm font-semibold text-primary whitespace-nowrap tabular-nums">
+                {lang === 'ar'
+                  ? `الرصيد: ${effectiveCreditsDisplay} نقطة`
+                  : `${effectiveCreditsDisplay} ${t.points}`}
+              </span>
+              <span className="hidden md:inline-flex bg-primary-container hover:bg-brand-emerald text-on-primary text-xs font-semibold px-3 py-1 rounded-full transition-colors">
                 {lang === 'ar' ? 'شحن الرصيد' : lang === 'fr' ? 'Recharger' : 'Top up'}
-              </Link>
-            </div>
+              </span>
+            </Link>
 
-            <button
-              type="button"
-              onClick={switchLanguage}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg bg-surface-subtle hover:bg-surface-container-high text-on-surface-variant text-xs sm:text-sm font-semibold transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px]">language</span>
-              <span>{lang === 'ar' ? 'عربي / FR' : lang === 'fr' ? 'FR / EN' : 'EN / عربي'}</span>
-            </button>
+            <div className="flex items-center border border-border-subtle rounded-lg p-0.5 bg-surface-subtle text-[11px] sm:text-xs">
+              {(['ar', 'fr', 'en'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => switchLanguage(code)}
+                  className={`px-2 sm:px-2.5 py-1.5 rounded-md font-semibold transition-all cursor-pointer ${
+                    lang === code
+                      ? 'bg-surface-canvas text-primary shadow-xs'
+                      : 'text-text-secondary hover:text-primary'
+                  }`}
+                >
+                  {code === 'ar' ? (
+                    <>
+                      <span className="sm:hidden">ع</span>
+                      <span className="hidden sm:inline">عربي</span>
+                    </>
+                  ) : (
+                    code.toUpperCase()
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </header>

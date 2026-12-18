@@ -11,7 +11,7 @@ export interface MatchedProResult {
   distance_km: number;
 }
 
-export interface ProLeadResult {
+export interface RawProLeadRow {
   id: string;
   service_id: string;
   service_slug: string;
@@ -36,6 +36,37 @@ export interface ProLeadResult {
   distance_km: number;
 }
 
+export interface ProLeadResult {
+  id: string;
+  urgency: string;
+  status: string;
+  createdAt: Date;
+  expiresAt: Date;
+  distanceKm: number;
+  intakeResponses: any;
+  voiceNoteUrl: string | null;
+  photoUrls: string[];
+  maxQuotesAllowed: number;
+  quotesReceivedCount: number;
+  service: {
+    id: string;
+    slug: string;
+    nameFr: string;
+    nameAr: string;
+    baseLeadCredits: number;
+  };
+  wilaya: {
+    code: number;
+    nameFr: string;
+    nameAr: string;
+  };
+  commune: {
+    id: number;
+    nameFr: string;
+    nameAr: string;
+  };
+}
+
 @Injectable()
 export class MatchingService {
   constructor(private prisma: PrismaService) {}
@@ -54,11 +85,17 @@ export class MatchingService {
         communeId: true,
         latitude: true,
         longitude: true,
+        wilaya: { select: { isActive: true } },
+        commune: { select: { isActive: true } },
       },
     });
 
     if (!request) {
       throw new NotFoundException(`Request ${requestId} not found`);
+    }
+
+    if (!request.wilaya?.isActive || !request.commune?.isActive) {
+      return [];
     }
 
     const matchedPros = await this.prisma.$queryRawUnsafe<MatchedProResult[]>(
@@ -79,10 +116,14 @@ export class MatchingService {
       FROM pro_profiles p
       JOIN users u ON u.id = p.user_id
       JOIN pro_services ps ON ps.pro_id = p.id
+      JOIN wilayas pw ON pw.code = p.wilaya_code
+      JOIN communes pc ON pc.id = p.commune_id
       WHERE 
           ps.service_id = $3::uuid
           AND p.is_available = TRUE
           AND p.kyc_status = 'APPROVED'
+          AND pw.is_active = TRUE
+          AND pc.is_active = TRUE
           AND (
             EXISTS (
               SELECT 1 FROM pro_commune_coverage pcc 
@@ -115,7 +156,7 @@ export class MatchingService {
    * Enforces Anti-Disintermediation: Never returns customer contact or full address notes.
    */
   async getLeadsForPro(proProfileId: string): Promise<ProLeadResult[]> {
-    const leads = await this.prisma.$queryRawUnsafe<ProLeadResult[]>(
+    const rows = await this.prisma.$queryRawUnsafe<RawProLeadRow[]>(
       `
       SELECT 
           r.id,
@@ -154,6 +195,9 @@ export class MatchingService {
       WHERE 
           p.id = $1::uuid
           AND p.is_available = TRUE
+          AND p.kyc_status = 'APPROVED'
+          AND w.is_active = TRUE
+          AND c.is_active = TRUE
           AND r.status = 'OPEN'
           AND r.expires_at > NOW()
           AND r.quotes_received_count < r.max_quotes_allowed
@@ -181,6 +225,35 @@ export class MatchingService {
       proProfileId,
     );
 
-    return leads;
+    return rows.map((row) => ({
+      id: row.id,
+      urgency: row.urgency,
+      status: row.status,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      distanceKm: Number(row.distance_km ?? 0),
+      intakeResponses: row.intake_responses || {},
+      voiceNoteUrl: row.voice_note_url || null,
+      photoUrls: Array.isArray(row.photo_urls) ? row.photo_urls : [],
+      maxQuotesAllowed: Number(row.max_quotes_allowed),
+      quotesReceivedCount: Number(row.quotes_received_count),
+      service: {
+        id: row.service_id,
+        slug: row.service_slug,
+        nameFr: row.service_name_fr,
+        nameAr: row.service_name_ar,
+        baseLeadCredits: Number(row.base_lead_credits ?? 10),
+      },
+      wilaya: {
+        code: Number(row.wilaya_code),
+        nameFr: row.wilaya_name_fr,
+        nameAr: row.wilaya_name_ar,
+      },
+      commune: {
+        id: Number(row.commune_id),
+        nameFr: row.commune_name_fr,
+        nameAr: row.commune_name_ar,
+      },
+    }));
   }
 }

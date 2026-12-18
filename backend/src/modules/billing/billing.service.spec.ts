@@ -1,12 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BillingService } from './billing.service';
 import { PrismaService } from '../../database/prisma.service';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import * as crypto from 'crypto';
 
 describe('BillingService Unit Tests', () => {
   let service: BillingService;
-  let prisma: Partial<PrismaService>;
+  let prisma: any;
   const testSecret = 'test_secret_for_webhook_signature_123';
 
   beforeEach(async () => {
@@ -17,13 +17,14 @@ describe('BillingService Unit Tests', () => {
       proProfile: {
         findUnique: jest.fn(),
         update: jest.fn(),
-      } as any,
+      },
       walletTransaction: {
         findFirst: jest.fn(),
+        findUnique: jest.fn(),
         findMany: jest.fn(),
         create: jest.fn(),
-      } as any,
-      $transaction: jest.fn(),
+      },
+      $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -50,6 +51,29 @@ describe('BillingService Unit Tests', () => {
     expect(packs[2].credits).toBe(300);
   });
 
+  it('should reject getWallet when user has no proProfile instead of returning fake 100 credits', async () => {
+    prisma.proProfile.findUnique.mockResolvedValue(null);
+    await expect(service.getWallet('no-pro-user')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('should include locale prefix in sandbox checkoutUrl', async () => {
+    process.env.CHARGILY_API_SECRET = 'test_sk_sandbox_dummy';
+    prisma.proProfile.findUnique.mockResolvedValue({
+      id: 'pro-1',
+      userId: 'user-1',
+      user: { id: 'user-1' },
+    });
+
+    const res = await service.createRechargeCheckout('user-1', {
+      packId: 'standard_120',
+      paymentMethod: 'edahabia',
+      lang: 'ar',
+    });
+
+    expect(res.checkoutUrl).toContain('/ar/pro/wallet');
+    expect(res.paymentMethod).toBe('edahabia');
+  });
+
   it('should reject Chargily webhook if HMAC SHA-256 signature mismatches', async () => {
     const payload = JSON.stringify({ event: 'checkout.paid', data: {} });
     const invalidSignature = 'invalid_tampered_signature_hex';
@@ -59,7 +83,7 @@ describe('BillingService Unit Tests', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('should accept valid Chargily webhook and perform idempotency check', async () => {
+  it('should accept valid Chargily webhook and perform atomic idempotency check', async () => {
     const payload = JSON.stringify({
       type: 'checkout.paid',
       data: {
@@ -78,13 +102,39 @@ describe('BillingService Unit Tests', () => {
       .digest('hex');
 
     // Simulate already processed checkout
-    (prisma.walletTransaction!.findFirst as jest.Mock).mockResolvedValue({
+    prisma.walletTransaction.findUnique.mockResolvedValue({
       id: 'tx-existing',
       status: 'COMPLETED',
     });
 
-    const result = await service.handleChargilyWebhook(payload, validSignature);
+    const result: any = await service.handleChargilyWebhook(payload, validSignature);
     expect(result.received).toBe(true);
     expect(result.message).toContain('Already processed (idempotent)');
+    expect(prisma.proProfile.update).not.toHaveBeenCalled();
+  });
+
+  it('should credit full pack credits (120 / 300) and persist notes on BaridiMob slip upload', async () => {
+    prisma.proProfile.findUnique.mockResolvedValue({ id: 'pro-uuid-1' });
+    prisma.walletTransaction.create.mockImplementation(async ({ data }: any) => ({
+      id: 'tx-baridi-1',
+      ...data,
+    }));
+
+    const res = await service.uploadBaridimobSlip('user-pro-1', {
+      packId: 'standard_120',
+      amountDzd: 1500,
+      proofImageUrl: '/uploads/documents/slip.jpg',
+      notes: 'Réf: TRX-991',
+    });
+
+    expect(res.pendingCredits).toBe(120);
+    expect(prisma.walletTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          creditsDelta: 120,
+          notes: 'Réf: TRX-991',
+        }),
+      }),
+    );
   });
 });

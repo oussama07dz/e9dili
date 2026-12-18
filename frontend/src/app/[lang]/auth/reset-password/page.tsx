@@ -36,13 +36,13 @@ function ResetPasswordContent() {
       return;
     }
 
-    if (newPassword.length < 6) {
+    if (newPassword.length < 8) {
       setError(
         lang === 'ar'
-          ? 'كلمة المرور يجب أن لا تقل عن 6 أحرف'
+          ? 'كلمة المرور يجب أن لا تقل عن 8 أحرف'
           : lang === 'fr'
-          ? 'Le mot de passe doit contenir au moins 6 caractères'
-          : 'Password must be at least 6 characters'
+          ? 'Le mot de passe doit contenir au moins 8 caractères'
+          : 'Password must be at least 8 characters'
       );
       return;
     }

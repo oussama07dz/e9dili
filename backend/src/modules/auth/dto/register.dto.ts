@@ -20,7 +20,7 @@ export class RegisterDto {
 
   @ApiProperty({ example: 'Password123' })
   @IsString()
-  @MinLength(6)
+  @MinLength(8)
   password: string;
 
   @ApiPropertyOptional({ enum: UserRole, default: UserRole.CUSTOMER })

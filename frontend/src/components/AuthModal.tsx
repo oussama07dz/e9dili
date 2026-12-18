@@ -61,6 +61,17 @@ export default function AuthModal({ isOpen, onClose, lang, onSuccess }: AuthModa
       }
 
       if (mode === 'register') {
+        if (password.length < 8) {
+          setError(
+            lang === 'ar'
+              ? 'كلمة المرور يجب أن لا تقل عن 8 أحرف'
+              : lang === 'fr'
+              ? 'Le mot de passe doit contenir au moins 8 caractères'
+              : 'Password must be at least 8 characters',
+          );
+          setLoading(false);
+          return;
+        }
         const isPhone = /^[0-9+ ]+$/.test(emailOrPhone.trim());
         const payload: any = {
           fullName: fullName.trim(),
@@ -259,6 +270,7 @@ export default function AuthModal({ isOpen, onClose, lang, onSuccess }: AuthModa
                 <input
                   type="password"
                   required
+                  minLength={mode === 'register' ? 8 : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"

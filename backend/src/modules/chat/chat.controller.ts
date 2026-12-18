@@ -7,6 +7,7 @@ import {
   Body,
   UseGuards,
   Query,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -41,7 +42,7 @@ export class ChatController {
   @ApiQuery({ name: 'limit', required: false, example: 50 })
   @ApiResponse({ status: 200, description: 'Message history with sender details' })
   async getRoomMessages(
-    @Param('roomId') roomId: string,
+    @Param('roomId', new ParseUUIDPipe()) roomId: string,
     @CurrentUser('id') userId: string,
     @Query('limit') limit?: number,
   ) {
@@ -53,7 +54,7 @@ export class ChatController {
   @ApiParam({ name: 'roomId', description: 'Chat Room UUID' })
   @ApiResponse({ status: 201, description: 'Message sent and persisted' })
   async sendMessage(
-    @Param('roomId') roomId: string,
+    @Param('roomId', new ParseUUIDPipe()) roomId: string,
     @CurrentUser('id') userId: string,
     @Body() body: Omit<SendMessageDto, 'roomId'>,
   ) {
@@ -70,7 +71,7 @@ export class ChatController {
   @ApiParam({ name: 'roomId', description: 'Chat Room UUID' })
   @ApiResponse({ status: 200, description: 'Unread messages marked as read' })
   async markAsRead(
-    @Param('roomId') roomId: string,
+    @Param('roomId', new ParseUUIDPipe()) roomId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.chatService.markMessagesAsRead(roomId, userId);

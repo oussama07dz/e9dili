@@ -93,14 +93,60 @@ export class QuotesService {
       );
     }
 
-    // 6. ATOMIC TRANSACTION: Balance deduction + Ledger creation + Quote creation + Counter increment
+    // 6. ATOMIC TRANSACTION: Row-locked cap + conditional balance deduction + Ledger + Quote + Counter
     const result = await this.prisma.$transaction(async (tx) => {
-      // 6a. Atomic balance decrement
-      const updatedPro = await tx.proProfile.update({
-        where: { id: pro.id },
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM service_requests WHERE id = ${dto.requestId}::uuid FOR UPDATE`;
+      }
+
+      const lockedRequest = await tx.serviceRequest.findUnique({
+        where: { id: dto.requestId },
+        select: {
+          status: true,
+          expiresAt: true,
+          quotesReceivedCount: true,
+          maxQuotesAllowed: true,
+        },
+      });
+
+      if (!lockedRequest) {
+        throw new NotFoundException('Service request not found');
+      }
+      if (
+        lockedRequest.status !== RequestStatus.OPEN &&
+        lockedRequest.status !== RequestStatus.QUOTED
+      ) {
+        throw new BadRequestException('This service request is no longer accepting quotes');
+      }
+      if (lockedRequest.expiresAt < new Date()) {
+        throw new BadRequestException('This service request has expired');
+      }
+      if (lockedRequest.quotesReceivedCount >= lockedRequest.maxQuotesAllowed) {
+        throw new BadRequestException(
+          `Ce projet a atteint le plafond maximum de ${lockedRequest.maxQuotesAllowed} devis pour protéger la conversion des artisans`,
+        );
+      }
+
+      // 6a. Conditional atomic balance decrement (prevents concurrent double-spend)
+      const debited = await tx.proProfile.updateMany({
+        where: {
+          id: pro.id,
+          walletBalanceCredits: { gte: leadCostCredits },
+        },
         data: {
           walletBalanceCredits: { decrement: leadCostCredits },
         },
+      });
+
+      if (debited.count !== 1) {
+        throw new BadRequestException(
+          `Solde de crédits insuffisant (${leadCostCredits} crédits requis). Veuillez recharger votre portefeuille.`,
+        );
+      }
+
+      const updatedPro = await tx.proProfile.findUnique({
+        where: { id: pro.id },
+        select: { walletBalanceCredits: true },
       });
 
       // 6b. Ledger audit record
@@ -110,57 +156,75 @@ export class QuotesService {
           type: TransactionType.LEAD_FEE,
           creditsDelta: -leadCostCredits,
           amountDzd: 0,
+          notes: `Devis pour demande ${dto.requestId.slice(0, 8)}`,
           status: 'COMPLETED',
         },
       });
 
-      // 6c. Create Quote record
-      const quote = await tx.quote.create({
-        data: {
-          requestId: dto.requestId,
-          proId: pro.id,
-          estimatedPriceMinDzd: dto.estimatedPriceMinDzd,
-          estimatedPriceMaxDzd: dto.estimatedPriceMaxDzd || null,
-          message: dto.message.trim(),
-          devisPdfUrl: dto.devisPdfUrl || null,
-          leadCreditsPaid: leadCostCredits,
-          status: QuoteStatus.PENDING,
-        },
-        include: {
-          pro: {
-            select: {
-              id: true,
-              businessName: true,
-              ratingAvg: true,
-              reviewsCount: true,
-              completedJobsCount: true,
-              user: {
-                select: {
-                  fullName: true,
-                  avatarUrl: true,
+      // 6c. Create Quote record (unique constraint [requestId, proId] guards duplicates)
+      let quote: any;
+      try {
+        quote = await tx.quote.create({
+          data: {
+            requestId: dto.requestId,
+            proId: pro.id,
+            estimatedPriceMinDzd: dto.estimatedPriceMinDzd,
+            estimatedPriceMaxDzd: dto.estimatedPriceMaxDzd || null,
+            message: dto.message.trim(),
+            devisPdfUrl: dto.devisPdfUrl || null,
+            leadCreditsPaid: leadCostCredits,
+            status: QuoteStatus.PENDING,
+          },
+          include: {
+            pro: {
+              select: {
+                id: true,
+                businessName: true,
+                ratingAvg: true,
+                reviewsCount: true,
+                completedJobsCount: true,
+                user: {
+                  select: {
+                    fullName: true,
+                    avatarUrl: true,
+                  },
                 },
               },
             },
           },
-        },
-      });
+        });
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          throw new ConflictException('You have already submitted a quote for this request');
+        }
+        throw err;
+      }
 
-      // 6d. Increment quotesReceivedCount and auto-update status to QUOTED if cap reached
-      const newCount = request.quotesReceivedCount + 1;
+      // 6d. Increment quotesReceivedCount atomically and auto-update status to QUOTED if cap reached
+      const newCount = lockedRequest.quotesReceivedCount + 1;
       const newStatus =
-        newCount >= request.maxQuotesAllowed ? RequestStatus.QUOTED : request.status;
+        newCount >= lockedRequest.maxQuotesAllowed ? RequestStatus.QUOTED : lockedRequest.status;
 
-      await tx.serviceRequest.update({
-        where: { id: dto.requestId },
+      const incremented = await tx.serviceRequest.updateMany({
+        where: {
+          id: dto.requestId,
+          quotesReceivedCount: { lt: lockedRequest.maxQuotesAllowed },
+        },
         data: {
           quotesReceivedCount: { increment: 1 },
           status: newStatus,
         },
       });
 
+      if (incremented.count !== 1) {
+        throw new BadRequestException(
+          `Ce projet a atteint le plafond maximum de ${lockedRequest.maxQuotesAllowed} devis pour protéger la conversion des artisans`,
+        );
+      }
+
       return {
         quote,
-        remainingCredits: updatedPro.walletBalanceCredits,
+        remainingCredits: updatedPro?.walletBalanceCredits ?? pro.walletBalanceCredits - leadCostCredits,
       };
     });
 

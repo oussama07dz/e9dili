@@ -5,7 +5,6 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { AuthService } from '../auth/auth.service';
 import { MatchingService } from '../matching/matching.service';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { UrgencyLevel, RequestStatus, QuoteStatus, UserRole } from '@prisma/client';
@@ -16,11 +15,25 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export class RequestsService {
   constructor(
     private prisma: PrismaService,
-    private authService: AuthService,
     private matchingService: MatchingService,
   ) {}
 
-  async createRequest(dto: CreateRequestDto, currentUser?: any) {
+  async createRequest(
+    dto: CreateRequestDto,
+    currentUser?: any,
+  ) {
+    if (!currentUser?.id) {
+      throw new ForbiddenException(
+        'Authentication required: Please sign in or create an account to submit a request',
+      );
+    }
+
+    if (currentUser.role === UserRole.PRO) {
+      throw new ForbiddenException(
+        'Artisans cannot submit customer service requests from a Pro account',
+      );
+    }
+
     // 1. Resolve Service (supports slug or UUID)
     const isUuid = UUID_REGEX.test(dto.serviceSlug);
     const service = await this.prisma.service.findFirst({
@@ -33,9 +46,10 @@ export class RequestsService {
       throw new NotFoundException(`Service '${dto.serviceSlug}' is not available`);
     }
 
-    // 2. Validate Commune & Wilaya
+    // 2. Validate Commune & Wilaya (including isActive flags)
     const commune = await this.prisma.commune.findUnique({
       where: { id: dto.communeId },
+      include: { wilaya: true },
     });
 
     if (!commune || commune.wilayaCode !== dto.wilayaCode) {
@@ -44,34 +58,17 @@ export class RequestsService {
       );
     }
 
+    if (!commune.isActive || !commune.wilaya?.isActive) {
+      throw new BadRequestException(
+        'Eqdili is not yet active in this wilaya or commune',
+      );
+    }
+
     // Centroid fallback if coordinates not provided by browser geolocation
     const latitude = dto.latitude ?? commune.latitude;
     const longitude = dto.longitude ?? commune.longitude;
 
-    // 3. Resolve Customer (Authenticated Customer/Admin or Instant Frictionless Intake)
-    let customerId: string;
-
-    if (currentUser?.id) {
-      if (currentUser.role === UserRole.PRO) {
-        throw new ForbiddenException(
-          'Artisans cannot submit customer service requests from a Pro account',
-        );
-      }
-      customerId = currentUser.id;
-    } else if (dto.customerInfo) {
-      const customer = await this.authService.findOrCreateCustomer(
-        dto.customerInfo.fullName,
-        dto.customerInfo.phoneNumber,
-        dto.customerInfo.email,
-      );
-      customerId = customer.id;
-    } else {
-      throw new BadRequestException(
-        'Authentication required: Please provide customerInfo or a valid Bearer token',
-      );
-    }
-
-    // 4. Calculate Expiration based on Urgency
+    // 3. Calculate Expiration based on Urgency
     const now = new Date();
     const urgency = dto.urgency || UrgencyLevel.EMERGENCY;
     let expirationHours = 24;
@@ -87,10 +84,35 @@ export class RequestsService {
 
     const expiresAt = new Date(now.getTime() + expirationHours * 60 * 60 * 1000);
 
-    // 5. Create Request Record
+    const requestInclude = {
+      service: {
+        select: {
+          slug: true,
+          nameAr: true,
+          nameFr: true,
+          baseLeadCredits: true,
+        },
+      },
+      wilaya: {
+        select: {
+          code: true,
+          nameAr: true,
+          nameFr: true,
+        },
+      },
+      commune: {
+        select: {
+          id: true,
+          nameAr: true,
+          nameFr: true,
+          postalCode: true,
+        },
+      },
+    };
+
     const serviceRequest = await this.prisma.serviceRequest.create({
       data: {
-        customerId,
+        customerId: currentUser.id,
         serviceId: service.id,
         wilayaCode: dto.wilayaCode,
         communeId: dto.communeId,
@@ -107,36 +129,14 @@ export class RequestsService {
         quotesReceivedCount: 0,
         expiresAt,
       },
-      include: {
-        service: {
-          select: {
-            slug: true,
-            nameAr: true,
-            nameFr: true,
-            baseLeadCredits: true,
-          },
-        },
-        wilaya: {
-          select: {
-            code: true,
-            nameAr: true,
-            nameFr: true,
-          },
-        },
-        commune: {
-          select: {
-            id: true,
-            nameAr: true,
-            nameFr: true,
-            postalCode: true,
-          },
-        },
-      },
+      include: requestInclude,
     });
 
-    // 6. PostGIS Spatial Match Calculation
+    // 5. PostGIS Spatial Match Calculation
     const matchedPros = await this.matchingService.findMatchingProsForRequest(serviceRequest.id);
-    console.log(`📡 Dispatched request ${serviceRequest.id} to ${matchedPros.length} nearby qualified pros in Biskra`);
+    console.log(
+      `📡 Dispatched request ${serviceRequest.id} to ${matchedPros.length} nearby qualified pros (Wilaya ${serviceRequest.wilayaCode})`,
+    );
 
     return {
       ...serviceRequest,

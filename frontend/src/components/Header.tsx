@@ -32,7 +32,7 @@ export default function Header({ lang }: { lang: Language }) {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [activeWilayaLabel, setActiveWilayaLabel] = useState<string>(
-    lang === 'ar' ? 'ولاية بسكرة' : lang === 'fr' ? 'Wilaya de Biskra' : 'Biskra Wilaya'
+    lang === 'ar' ? 'الجزائر' : lang === 'fr' ? 'Algérie' : 'Algeria'
   );
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -94,7 +94,7 @@ export default function Header({ lang }: { lang: Language }) {
 
   // Focused mobile wizard/chat pages render their own compact Stitch top bar on mobile
   const isFocusedMobileFlow =
-    subRoute.startsWith('request/') || subRoute.startsWith('chat/');
+    subRoute === 'request' || subRoute.startsWith('request/') || subRoute.startsWith('chat/');
 
   const switchLanguage = (newLang: Language) => {
     if (newLang === lang) return;
@@ -112,7 +112,23 @@ export default function Header({ lang }: { lang: Language }) {
     setCurrentUser(null);
     setUserMenuOpen(false);
     router.push(`/${lang}`);
-    router.refresh();
+  };
+
+  const getProBadgeLabel = () => {
+    const kycStatus = currentUser?.proProfile?.kycStatus;
+    if (kycStatus === 'APPROVED') return t.rolePro;
+    if (kycStatus === 'PENDING') {
+      return lang === 'ar'
+        ? 'التوثيق قيد المراجعة'
+        : lang === 'fr'
+        ? 'KYC en attente'
+        : 'KYC Pending';
+    }
+    return lang === 'ar'
+      ? 'بحاجة لتوثيق'
+      : lang === 'fr'
+      ? 'Non vérifié'
+      : 'Unverified Pro';
   };
 
   const getRoleBadge = () => {
@@ -125,9 +141,16 @@ export default function Header({ lang }: { lang: Language }) {
       );
     }
     if (currentUser.role === 'PRO') {
+      const approved = currentUser?.proProfile?.kycStatus === 'APPROVED';
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-bg text-on-tertiary-fixed-variant">
-          {t.rolePro}
+        <span
+          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+            approved
+              ? 'bg-emerald-100 text-emerald-800'
+              : 'bg-amber-bg text-on-tertiary-fixed-variant'
+          }`}
+        >
+          {getProBadgeLabel()}
         </span>
       );
     }
@@ -191,7 +214,7 @@ export default function Header({ lang }: { lang: Language }) {
                   <span>{t.myRequests}</span>
                 </Link>
                 <Link
-                  href={`/${lang}/request/reparation-climatiseur`}
+                  href={`/${lang}/request`}
                   className="text-sm font-semibold text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center gap-1.5"
                 >
                   <PlusCircle className="w-4 h-4 text-secondary" />
@@ -310,7 +333,7 @@ export default function Header({ lang }: { lang: Language }) {
                     </span>
                     <span className="text-[10px] text-inkMuted leading-none">
                       {currentUser.role === 'PRO'
-                        ? t.rolePro
+                        ? getProBadgeLabel()
                         : currentUser.role === 'ADMIN'
                         ? t.roleAdmin
                         : t.roleCustomer}
@@ -425,12 +448,12 @@ export default function Header({ lang }: { lang: Language }) {
               <div className="flex items-center gap-2">
                 <Link
                   href={`/${lang}/auth/login`}
-                  className="hidden md:inline-flex items-center justify-center min-h-[44px] px-3 text-sm font-semibold text-inkPrimary hover:text-tealPalm transition-colors"
+                  className="inline-flex items-center justify-center min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-semibold text-inkPrimary hover:text-tealPalm transition-colors whitespace-nowrap"
                 >
                   {t.login}
                 </Link>
                 <Link
-                  href={`/${lang}/request/reparation-climatiseur`}
+                  href={`/${lang}/request`}
                   className="hidden sm:inline-flex items-center justify-center min-h-[42px] px-4 sm:px-5 rounded-xl bg-tealPalm text-white text-xs sm:text-sm font-semibold hover:bg-tealPalmHover transition-colors shadow-xs whitespace-nowrap"
                 >
                   {lang === 'ar' ? 'اطلب عروض الأسعار' : lang === 'fr' ? 'Demander un devis' : 'Request Quotes'}
@@ -441,15 +464,17 @@ export default function Header({ lang }: { lang: Language }) {
         </div>
       </header>
 
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        lang={lang}
-        onSuccess={(u) => {
-          setCurrentUser(u);
-          window.dispatchEvent(new Event('auth-change'));
-        }}
-      />
+      {authModalOpen && !currentUser && (
+        <AuthModal
+          isOpen={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          lang={lang}
+          onSuccess={(u) => {
+            setCurrentUser(u);
+            window.dispatchEvent(new Event('auth-change'));
+          }}
+        />
+      )}
     </>
   );
 }

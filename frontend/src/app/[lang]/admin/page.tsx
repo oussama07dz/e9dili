@@ -328,8 +328,8 @@ function AdminDashboardContent() {
                                   <span>{loc}</span>
                                 </span>
                               )}
-                              {item.ninNumber && (
-                                <span className="font-mono">NIN: {item.ninNumber}</span>
+                              {(item.kycNinNumber || item.ninNumber) && (
+                                <span className="font-mono">NIN: {item.kycNinNumber || item.ninNumber}</span>
                               )}
                             </div>
                           </div>
@@ -337,9 +337,9 @@ function AdminDashboardContent() {
                           {/* Privacy-safe masked thumbnails */}
                           <div className="flex items-center gap-2 shrink-0">
                             <div className="relative w-20 h-14 rounded-lg overflow-hidden border border-border-subtle bg-surface-subtle">
-                              {item.idCardFrontUrl && (
+                              {(item.kycIdCardFrontUrl || item.idCardFrontUrl) && (
                                 <img
-                                  src={getFileUrl(item.idCardFrontUrl)}
+                                  src={getFileUrl(item.kycIdCardFrontUrl || item.idCardFrontUrl)}
                                   alt="ID Front"
                                   className="w-full h-full object-cover blur-[2px]"
                                 />
@@ -349,9 +349,9 @@ function AdminDashboardContent() {
                               </span>
                             </div>
                             <div className="relative w-20 h-14 rounded-lg overflow-hidden border border-border-subtle bg-surface-subtle">
-                              {item.idCardBackUrl && (
+                              {(item.kycIdCardBackUrl || item.idCardBackUrl) && (
                                 <img
-                                  src={getFileUrl(item.idCardBackUrl)}
+                                  src={getFileUrl(item.kycIdCardBackUrl || item.idCardBackUrl)}
                                   alt="ID Back"
                                   className="w-full h-full object-cover blur-[2px]"
                                 />
@@ -438,7 +438,7 @@ function AdminDashboardContent() {
                           </span>
                         </div>
                         <p className="text-xs text-text-secondary">
-                          {Number(slip.amountDzd || 0).toLocaleString()} DZD • +{slip.amountCredits} {t.points}
+                          {Number(slip.amountDzd || 0).toLocaleString()} DZD • +{slip.creditsDelta ?? slip.amountCredits ?? 0} {t.points}
                         </p>
                         {slip.notes && <p className="text-xs text-text-tertiary">{slip.notes}</p>}
                       </div>
@@ -680,9 +680,9 @@ function AdminDashboardContent() {
                   <span className="text-xs font-semibold text-text-secondary">
                     {lang === 'ar' ? 'الوجه الأمامي' : 'Recto'}
                   </span>
-                  {modalState.target.idCardFrontUrl && (
+                  {(modalState.target.kycIdCardFrontUrl || modalState.target.idCardFrontUrl) && (
                     <img
-                      src={getFileUrl(modalState.target.idCardFrontUrl)}
+                      src={getFileUrl(modalState.target.kycIdCardFrontUrl || modalState.target.idCardFrontUrl)}
                       alt="Front ID"
                       className="w-full h-36 object-cover rounded"
                     />
@@ -692,9 +692,9 @@ function AdminDashboardContent() {
                   <span className="text-xs font-semibold text-text-secondary">
                     {lang === 'ar' ? 'الوجه الخلفي' : 'Verso'}
                   </span>
-                  {modalState.target.idCardBackUrl && (
+                  {(modalState.target.kycIdCardBackUrl || modalState.target.idCardBackUrl) && (
                     <img
-                      src={getFileUrl(modalState.target.idCardBackUrl)}
+                      src={getFileUrl(modalState.target.kycIdCardBackUrl || modalState.target.idCardBackUrl)}
                       alt="Back ID"
                       className="w-full h-36 object-cover rounded"
                     />

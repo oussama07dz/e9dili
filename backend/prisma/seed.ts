@@ -342,7 +342,7 @@ async function main() {
     title: 'Demande Dépannage Électroménager',
     title_en: 'Appliance Repair Service Request',
     type: 'object',
-    required: ['appliance_type', 'brand', 'urgency', 'housing_type'],
+    required: ['appliance_type', 'issue_type', 'urgency', 'housing_type'],
     properties: {
       appliance_type: {
         type: 'string',
@@ -357,6 +357,22 @@ async function main() {
           'Cuisinière / Four (فرن / طباخة)',
           'Lave-vaisselle (غسالة أواني)',
           'Micro-ondes (ميكروويف)',
+        ],
+      },
+      issue_type: {
+        type: 'string',
+        title: 'Quel est le problème ?',
+        title_ar: 'ما هو نوع العطل؟',
+        title_en: 'What is the issue?',
+        enum: ['NO_POWER', 'TEMP_ISSUE', 'LEAK', 'DRAIN_SPIN_ISSUE', 'STRANGE_NOISE', 'ERROR_CODE', 'OTHER'],
+        enumNames: [
+          "L'appareil ne s'allume pas (لا يشتغل)",
+          'Ne refroidit pas / Ne chauffe pas (لا يبرد أو لا يسخن)',
+          "Fuite d'eau (تسرب مياه)",
+          'Problème essorage / vidange (مشكل في العصر أو التصريف)',
+          'Bruit anormal ou vibrations (صوت غريب أو اهتزاز)',
+          'Code erreur / carte électronique (رمز خطأ أو لوحة إلكترونية)',
+          'Autre panne (عطل آخر)',
         ],
       },
       brand: {

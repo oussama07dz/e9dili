@@ -67,17 +67,25 @@ function RegisterContent() {
       return;
     }
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       setError(
         lang === 'ar'
-          ? 'كلمة المرور يجب أن لا تقل عن 6 أحرف'
-          : 'Password must be at least 6 characters'
+          ? 'كلمة المرور يجب أن لا تقل عن 8 أحرف'
+          : lang === 'fr'
+          ? 'Le mot de passe doit contenir au moins 8 caractères'
+          : 'Password must be at least 8 characters'
       );
       return;
     }
 
     if (password !== confirmPassword) {
-      setError(lang === 'ar' ? 'كلمتا المرور غير متطابقتين' : 'Passwords do not match');
+      setError(
+        lang === 'ar'
+          ? 'كلمتا المرور غير متطابقتين'
+          : lang === 'fr'
+          ? 'Les mots de passe ne correspondent pas'
+          : 'Passwords do not match'
+      );
       return;
     }
 
@@ -85,6 +93,8 @@ function RegisterContent() {
       setError(
         lang === 'ar'
           ? 'يجب الموافقة على شروط الاستخدام وسياسة الخصوصية'
+          : lang === 'fr'
+          ? 'Vous devez accepter les conditions d’utilisation et la politique de confidentialité'
           : 'You must agree to the Terms of Service and Privacy Policy'
       );
       return;
@@ -231,7 +241,9 @@ function RegisterContent() {
               <p className="mt-1 text-xs text-text-secondary">
                 {lang === 'ar'
                   ? 'أدخل 9 أرقام تبدأ بـ 5 أو 6 أو 7 (مثال: 555123456)'
-                  : '9 chiffres commençant par 5, 6 ou 7'}
+                  : lang === 'fr'
+                  ? '9 chiffres commençant par 5, 6 ou 7'
+                  : '9 digits starting with 5, 6, or 7 (e.g. 555123456)'}
               </p>
             </div>
 
@@ -273,12 +285,28 @@ function RegisterContent() {
                   }`}
                 >
                   {password.length === 0
-                    ? lang === 'ar' ? '8 أحرف على الأقل' : 'Min. 8 caractères'
+                    ? lang === 'ar'
+                      ? '8 أحرف على الأقل'
+                      : lang === 'fr'
+                      ? 'Min. 8 caractères'
+                      : 'Min. 8 characters'
                     : passwordStrength === 1
-                    ? lang === 'ar' ? 'ضعيفة' : 'Faible'
+                    ? lang === 'ar'
+                      ? 'ضعيفة'
+                      : lang === 'fr'
+                      ? 'Faible'
+                      : 'Weak'
                     : passwordStrength === 2
-                    ? lang === 'ar' ? 'متوسطة' : 'Moyenne'
-                    : lang === 'ar' ? 'قوية' : 'Forte'}
+                    ? lang === 'ar'
+                      ? 'متوسطة'
+                      : lang === 'fr'
+                      ? 'Moyenne'
+                      : 'Medium'
+                    : lang === 'ar'
+                    ? 'قوية'
+                    : lang === 'fr'
+                    ? 'Forte'
+                    : 'Strong'}
                 </span>
               </div>
               <div className="relative flex items-center">
@@ -288,7 +316,7 @@ function RegisterContent() {
                 <input
                   id="password"
                   type={showPassword ? 'text' : 'password'}
-                  minLength={6}
+                  minLength={8}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -437,7 +465,9 @@ function RegisterContent() {
                   <span className="block text-xs text-text-secondary">
                     {lang === 'ar'
                       ? 'استقبل طلبات الزبائن في ولايتك'
-                      : 'Recevez les demandes dans votre wilaya'}
+                      : lang === 'fr'
+                      ? 'Recevez les demandes dans votre wilaya'
+                      : 'Receive customer repair requests in your wilaya'}
                   </span>
                 </div>
               </div>

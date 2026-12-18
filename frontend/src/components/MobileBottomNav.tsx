@@ -36,7 +36,7 @@ export default function MobileBottomNav({
       ? 'account'
       : pathname?.includes('/chat')
       ? 'messages'
-      : pathname?.includes('/request/track')
+      : pathname?.includes('/request') || pathname?.endsWith('/pro')
       ? 'requests'
       : 'home');
 
@@ -54,17 +54,15 @@ export default function MobileBottomNav({
       ? `/${lang}/admin`
       : userRole === 'CUSTOMER'
       ? `/${lang}/profile#requests`
-      : `/${lang}/request/reparation-climatiseur`;
+      : `/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/profile#requests`)}`;
 
   const accountHref = userRole ? `/${lang}/profile` : `/${lang}/auth/login`;
   const messagesHref =
-    userRole === 'PRO'
-      ? `/${lang}/pro`
+    userRole === 'PRO' || userRole === 'CUSTOMER'
+      ? `/${lang}/chat`
       : userRole === 'ADMIN'
       ? `/${lang}/admin`
-      : userRole === 'CUSTOMER'
-      ? `/${lang}/profile#requests`
-      : `/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/profile`)}`;
+      : `/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/chat`)}`;
 
   const items = [
     { key: 'home', href: `/${lang}`, icon: 'home', label: labels.home },

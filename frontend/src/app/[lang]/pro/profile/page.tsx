@@ -59,7 +59,7 @@ function ProProfileContent() {
     Promise.all([
       fetchProProfile(token).catch(() => null),
       fetchServices().catch(() => []),
-      fetchWilayas(false).catch(() => []),
+      fetchWilayas(true).catch(() => []),
     ])
       .then(async ([profile, services, wilayas]) => {
         if (Array.isArray(services)) setAllServices(services);
@@ -72,20 +72,26 @@ function ProProfileContent() {
           setBusinessName(profile.businessName || '');
           setBio(profile.bio || '');
           setCoverageRadiusKm(profile.coverageRadiusKm || 15);
-          if (profile.wilayaCode) initialWilayaCode = profile.wilayaCode;
-          if (profile.communeId) initialCommuneId = profile.communeId;
+          const profileLocationIsActive = Array.isArray(wilayas) && wilayas.some(
+            (wilaya: any) => Number(wilaya.code) === Number(profile.wilayaCode),
+          );
+          if (profileLocationIsActive) {
+            initialWilayaCode = profile.wilayaCode;
+            if (profile.communeId) initialCommuneId = profile.communeId;
+          }
           if (Array.isArray(profile.services)) {
             setSelectedServiceSlugs(
               profile.services.map((s: any) => s.service?.slug || s.slug).filter(Boolean)
             );
           }
-          if (Array.isArray(profile.communeCoverage)) {
-            setSelectedCommuneIds(profile.communeCoverage.map((c: any) => c.communeId));
+          const rawCoverage = profile.coverageCommunes || profile.communeCoverage;
+          if (Array.isArray(rawCoverage)) {
+            setSelectedCommuneIds(rawCoverage.map((c: any) => c.communeId));
           }
         }
 
         if (!initialWilayaCode && Array.isArray(wilayas) && wilayas.length > 0) {
-          const activeW = wilayas.find((w: any) => w.isActive) || wilayas[0];
+          const activeW = wilayas.find((w: any) => w.isActive !== false) || wilayas[0];
           initialWilayaCode = activeW ? activeW.code : wilayas[0].code;
         }
 
@@ -94,12 +100,26 @@ function ProProfileContent() {
         if (foundW) setWilayaSearch(formatWilayaName(foundW, lang));
 
         if (initialWilayaCode) {
-          const communes = await fetchCommunes(Number(initialWilayaCode)).catch(() => []);
+          const response = await fetchCommunes(Number(initialWilayaCode)).catch(() => []);
+          const communes = Array.isArray(response)
+            ? response.filter((commune: any) => commune.isActive !== false)
+            : [];
           setAllCommunes(communes);
-          if (initialCommuneId) {
+          if (
+            initialCommuneId &&
+            communes.some((commune: any) => Number(commune.id) === Number(initialCommuneId))
+          ) {
             setSelectedCommuneId(initialCommuneId);
           } else if (communes.length > 0) {
-            setSelectedCommuneId(communes[0].id);
+            const matchedW = wilayas?.find((w: any) => Number(w.code) === Number(initialWilayaCode));
+            const capitalCommune = matchedW
+              ? communes.find(
+                  (c: any) =>
+                    c.slug === matchedW.slug ||
+                    c.nameFr?.toLowerCase() === matchedW.nameFr?.toLowerCase(),
+                )
+              : null;
+            setSelectedCommuneId((capitalCommune || communes[0]).id);
           }
         }
       })
@@ -113,7 +133,10 @@ function ProProfileContent() {
     setSelectedCommuneIds([]);
     setHasUnsaved(true);
     try {
-      const communes = await fetchCommunes(newWilayaCode);
+      const response = await fetchCommunes(newWilayaCode);
+      const communes = Array.isArray(response)
+        ? response.filter((commune: any) => commune.isActive !== false)
+        : [];
       setAllCommunes(communes);
       if (communes.length > 0) {
         setSelectedCommuneId(communes[0].id);
@@ -173,8 +196,8 @@ function ProProfileContent() {
         bio: bio.trim() || undefined,
         wilayaCode: Number(selectedWilayaCode),
         communeId: Number(selectedCommuneId),
-        latitude: baseCommune?.latitude || 34.8504,
-        longitude: baseCommune?.longitude || 5.7281,
+        latitude: baseCommune?.latitude,
+        longitude: baseCommune?.longitude,
         coverageRadiusKm: Number(coverageRadiusKm),
         serviceSlugs: selectedServiceSlugs,
         coverageCommuneIds: selectedCommuneIds,
@@ -213,7 +236,11 @@ function ProProfileContent() {
   const selectedWilayaObj = allWilayas.find((w) => Number(w.code) === Number(selectedWilayaCode));
   const selectedWilayaName = selectedWilayaObj
     ? formatWilayaName(selectedWilayaObj, lang)
-    : lang === 'ar' ? 'بسكرة' : 'Biskra';
+    : lang === 'ar'
+    ? 'اختر الولاية'
+    : lang === 'fr'
+    ? 'Choisir une wilaya'
+    : 'Choose a wilaya';
   const baseCommuneObj = allCommunes.find((c) => Number(c.id) === Number(selectedCommuneId));
   const filteredWilayas = allWilayas.filter((w) =>
     formatWilayaName(w, lang).toLowerCase().includes(wilayaSearch.trim().toLowerCase())
@@ -285,7 +312,7 @@ function ProProfileContent() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-text-secondary mb-1.5">
-                      {lang === 'ar' ? 'الاسم التجاري / اسم الحرفي' : 'Nom commercial'}
+                      {lang === 'ar' ? 'الاسم التجاري / اسم الحرفي' : lang === 'fr' ? 'Nom commercial' : 'Business / Trading Name'}
                     </label>
                     <input
                       type="text"
@@ -299,7 +326,7 @@ function ProProfileContent() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-text-secondary mb-1.5">
-                      {lang === 'ar' ? 'نبذة قصيرة للزبائن' : 'Présentation courte'}
+                      {lang === 'ar' ? 'نبذة قصيرة للزبائن' : lang === 'fr' ? 'Présentation courte' : 'Short Bio'}
                     </label>
                     <input
                       type="text"
@@ -319,16 +346,18 @@ function ProProfileContent() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-text-primary">
-                      {lang === 'ar' ? 'التخصصات والخدمات التي تقدمها' : 'Services proposés'}
+                      {lang === 'ar' ? 'التخصصات والخدمات التي تقدمها' : lang === 'fr' ? 'Services proposés' : 'Services Offered'}
                     </h2>
                     <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
                       {lang === 'ar'
                         ? 'اختر التخصصات التي ترغب في استقبال طلبات الزبائن لها.'
-                        : 'Sélectionnez les spécialités pour lesquelles vous souhaitez recevoir des demandes.'}
+                        : lang === 'fr'
+                        ? 'Sélectionnez les spécialités pour lesquelles vous souhaitez recevoir des demandes.'
+                        : 'Select the specialties for which you want to receive customer requests.'}
                     </p>
                   </div>
                   <span className="text-xs font-semibold text-secondary bg-surface-tint-teal px-3 py-1 rounded-full shrink-0">
-                    {selectedServiceSlugs.length} {lang === 'ar' ? 'محددة' : 'sélectionnés'}
+                    {selectedServiceSlugs.length} {lang === 'ar' ? 'محددة' : lang === 'fr' ? 'sélectionnés' : 'selected'}
                   </span>
                 </div>
 
@@ -386,19 +415,23 @@ function ProProfileContent() {
                   <h2 className="text-base sm:text-lg font-bold text-text-primary">
                     {lang === 'ar'
                       ? 'نطاق التغطية الجغرافية — الولايات والبلديات'
-                      : 'Couverture géographique — Wilayas & Communes'}
+                      : lang === 'fr'
+                      ? 'Couverture géographique — Wilayas & Communes'
+                      : 'Service Area — Wilayas & Communes'}
                   </h2>
                   <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
                     {lang === 'ar'
                       ? 'حدد الولاية والبلديات التي يمكنك التنقل إليها لتقديم خدماتك.'
-                      : 'Définissez votre wilaya, commune principale et communes desservies.'}
+                      : lang === 'fr'
+                      ? 'Définissez votre wilaya, commune principale et communes desservies.'
+                      : 'Choose your active wilaya, base commune, and covered communes.'}
                   </p>
                 </div>
 
                 {/* Searchable Wilaya Selector */}
                 <div className="space-y-2 relative">
                   <label className="block text-sm font-bold text-text-primary" htmlFor="wilaya-search">
-                    {lang === 'ar' ? 'الولاية الأساسية' : 'Wilaya principale'}
+                    {lang === 'ar' ? 'الولاية الأساسية' : lang === 'fr' ? 'Wilaya principale' : 'Primary Wilaya'}
                   </label>
                   <div className="relative">
                     <span className="material-symbols-outlined text-text-secondary absolute start-3.5 top-1/2 -translate-y-1/2 text-[20px]">
@@ -414,7 +447,13 @@ function ProProfileContent() {
                         setWilayaSearch(e.target.value);
                         setWilayaDropdownOpen(true);
                       }}
-                      placeholder={lang === 'ar' ? 'ابحث عن ولاية...' : 'Rechercher une wilaya...'}
+                      placeholder={
+                        lang === 'ar'
+                          ? 'ابحث عن ولاية...'
+                          : lang === 'fr'
+                          ? 'Rechercher une wilaya...'
+                          : 'Search active wilaya...'
+                      }
                       className="w-full h-12 ps-11 pe-10 rounded-lg border border-border-strong bg-surface-canvas text-sm text-text-primary focus:border-secondary focus:ring-2 focus:ring-secondary/20 outline-none"
                     />
                     <span className="material-symbols-outlined text-secondary absolute end-3.5 top-1/2 -translate-y-1/2 text-[20px]">
@@ -444,7 +483,7 @@ function ProProfileContent() {
                 {/* Primary Base Commune */}
                 <div className="space-y-1.5">
                   <label className="block text-sm font-bold text-text-primary">
-                    {lang === 'ar' ? 'بلدية الإقامة / الانطلاق' : 'Commune de base'}
+                    {lang === 'ar' ? 'بلدية الإقامة / الانطلاق' : lang === 'fr' ? 'Commune de base' : 'Base Commune'}
                   </label>
                   <select
                     value={selectedCommuneId}
@@ -468,10 +507,13 @@ function ProProfileContent() {
                     <label className="block text-sm font-bold text-text-primary">
                       {lang === 'ar'
                         ? `البلديات المختارة في ${selectedWilayaName}`
-                        : `Communes couvertes (${selectedWilayaName})`}
+                        : lang === 'fr'
+                        ? `Communes couvertes (${selectedWilayaName})`
+                        : `Covered Communes (${selectedWilayaName})`}
                     </label>
                     <span className="text-xs text-text-secondary">
-                      {selectedCommuneIds.length} {lang === 'ar' ? 'بلديات إضافية' : 'communes'}
+                      {selectedCommuneIds.length}{' '}
+                      {lang === 'ar' ? 'بلديات إضافية' : lang === 'fr' ? 'communes' : 'communes'}
                     </span>
                   </div>
 
@@ -505,7 +547,11 @@ function ProProfileContent() {
                     className="w-full h-11 rounded-lg border border-border-strong bg-surface-warm px-3 text-sm text-text-primary outline-none focus:border-secondary"
                   >
                     <option value="">
-                      {lang === 'ar' ? '+ أضف بلدية أخرى...' : '+ Ajouter une commune...'}
+                      {lang === 'ar'
+                        ? '+ أضف بلدية أخرى...'
+                        : lang === 'fr'
+                        ? '+ Ajouter une commune...'
+                        : '+ Add a commune...'}
                     </option>
                     {allCommunes
                       .filter((c) => !selectedCommuneIds.includes(c.id))
@@ -606,7 +652,11 @@ function ProProfileContent() {
                 <div className="space-y-3 divide-y divide-border-subtle text-sm">
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-text-secondary">
-                      {lang === 'ar' ? 'التخصصات المختارة' : 'Spécialités'}
+                      {lang === 'ar'
+                        ? 'التخصصات المختارة'
+                        : lang === 'fr'
+                        ? 'Spécialités'
+                        : 'Selected specialties'}
                     </span>
                     <span className="font-bold text-primary-container">
                       {selectedServiceSlugs.length}
@@ -636,30 +686,39 @@ function ProProfileContent() {
           </div>
 
           {/* Sticky Bottom Action Bar */}
-          <div className="sticky bottom-16 md:bottom-0 bg-surface-canvas border-t border-border-subtle px-5 py-4 rounded-xl shadow-sm z-30 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-secondary">
-              <span className="material-symbols-outlined text-[18px]">
+          <div className="sticky bottom-16 md:bottom-0 bg-surface-canvas border-t border-border-subtle px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl shadow-sm z-30 flex flex-col sm:flex-row sm:flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-secondary min-w-0">
+              <span className="material-symbols-outlined text-[18px] shrink-0">
                 {hasUnsaved ? 'pending' : 'check_circle'}
               </span>
-              <span>
+              <span className="truncate">
                 {hasUnsaved
-                  ? lang === 'ar' ? 'لديك تغييرات غير محفوظة' : 'Modifications en attente'
-                  : successMsg || (lang === 'ar' ? 'جميع التغييرات محفوظة' : 'Enregistré')}
+                  ? lang === 'ar'
+                    ? 'لديك تغييرات غير محفوظة'
+                    : lang === 'fr'
+                    ? 'Modifications en attente'
+                    : 'Unsaved changes'
+                  : successMsg ||
+                    (lang === 'ar'
+                      ? 'جميع التغييرات محفوظة'
+                      : lang === 'fr'
+                      ? 'Enregistré'
+                      : 'All changes saved')}
               </span>
             </div>
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
               <button
                 type="button"
                 onClick={() => router.push(`/${lang}/pro`)}
-                className="flex-1 sm:flex-none min-h-[44px] px-5 rounded-lg border border-primary-container text-primary-container hover:bg-surface-subtle text-sm font-semibold cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[44px] px-4 rounded-lg border border-primary-container text-primary-container hover:bg-surface-subtle text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
               >
-                {lang === 'ar' ? 'إلغاء' : 'Annuler'}
+                {lang === 'ar' ? 'إلغاء' : lang === 'fr' ? 'Annuler' : 'Cancel'}
               </button>
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => handleSubmit()}
-                className="flex-1 sm:flex-none min-h-[44px] px-7 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-bold shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[44px] px-5 rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-xs sm:text-sm font-bold shadow-sm transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 {submitting ? t.loading : lang === 'ar' ? 'حفظ التغييرات' : t.saveChanges}
               </button>

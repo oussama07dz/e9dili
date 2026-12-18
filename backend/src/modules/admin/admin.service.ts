@@ -104,55 +104,60 @@ export class AdminService {
   }
 
   async reviewSlip(txId: string, dto: ReviewSlipDto) {
-    const tx = await this.prisma.walletTransaction.findUnique({
-      where: { id: txId },
-      include: { pro: true },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.walletTransaction.findUnique({
+        where: { id: txId },
+      });
 
-    if (!tx) {
-      throw new NotFoundException('Transaction not found');
-    }
+      if (!existing) {
+        throw new NotFoundException('Transaction not found');
+      }
 
-    if (tx.status !== 'PENDING') {
-      throw new BadRequestException(`Transaction has already been reviewed (Current status: ${tx.status})`);
-    }
+      if (existing.status !== 'PENDING') {
+        throw new BadRequestException(
+          `Transaction has already been reviewed (Current status: ${existing.status})`,
+        );
+      }
 
-    if (dto.action === SlipReviewAction.APPROVE) {
-      // ATOMIC TRANSACTION: credit wallet and mark transaction COMPLETED
-      await this.prisma.$transaction([
-        this.prisma.proProfile.update({
-          where: { id: tx.proId },
-          data: {
-            walletBalanceCredits: { increment: tx.creditsDelta },
-          },
-        }),
-        this.prisma.walletTransaction.update({
-          where: { id: tx.id },
-          data: {
-            status: 'COMPLETED',
-          },
-        }),
-      ]);
+      const targetStatus =
+        dto.action === SlipReviewAction.APPROVE ? 'COMPLETED' : 'REJECTED';
 
-      return {
-        success: true,
-        message: `Slip approved. ${tx.creditsDelta} credits added to artisan wallet.`,
-        status: 'COMPLETED',
-      };
-    } else {
-      await this.prisma.walletTransaction.update({
-        where: { id: tx.id },
+      const updated = await tx.walletTransaction.updateMany({
+        where: {
+          id: txId,
+          status: 'PENDING',
+        },
         data: {
-          status: 'REJECTED',
+          status: targetStatus,
+          ...(dto.notes?.trim() ? { notes: dto.notes.trim() } : {}),
         },
       });
+
+      if (updated.count !== 1) {
+        throw new BadRequestException('Transaction has already been reviewed');
+      }
+
+      if (dto.action === SlipReviewAction.APPROVE) {
+        await tx.proProfile.update({
+          where: { id: existing.proId },
+          data: {
+            walletBalanceCredits: { increment: existing.creditsDelta },
+          },
+        });
+
+        return {
+          success: true,
+          message: `Slip approved. ${existing.creditsDelta} credits added to artisan wallet.`,
+          status: 'COMPLETED',
+        };
+      }
 
       return {
         success: true,
         message: 'Slip rejected.',
         status: 'REJECTED',
       };
-    }
+    });
   }
 
   // --- WILAYAS MANAGEMENT ---

@@ -66,19 +66,49 @@ function RequestDetailsContent() {
         }
       })
       .catch((err: any) => {
-        console.error(err);
         if (err?.status === 401) {
           clearAuthSession();
           router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/request/track/${requestId}`)}`);
           return;
         }
-        setError(
-          err.message ||
-            (lang === 'ar'
-              ? 'تعذر تحميل الطلب'
+        const status = err?.status;
+        if (status === 403) {
+          setError(
+            lang === 'ar'
+              ? 'ليس لديك صلاحية لعرض هذا الطلب.'
               : lang === 'fr'
-              ? 'Impossible de charger la demande'
-              : 'Unable to load request')
+              ? 'Vous n’êtes pas autorisé à consulter cette demande.'
+              : 'You are not authorized to view this service request.'
+          );
+          return;
+        }
+        if (status === 404) {
+          setError(
+            lang === 'ar'
+              ? 'الطلب غير موجود.'
+              : lang === 'fr'
+              ? 'Demande introuvable.'
+              : 'Service request not found.'
+          );
+          return;
+        }
+        if (status === 400) {
+          setError(
+            lang === 'ar'
+              ? 'معرّف الطلب غير صالح.'
+              : lang === 'fr'
+              ? 'Identifiant de demande invalide.'
+              : 'Invalid service request ID.'
+          );
+          return;
+        }
+        setError(
+          err?.message ||
+            (lang === 'ar'
+              ? 'تعذر تحميل الطلب حالياً.'
+              : lang === 'fr'
+              ? 'Impossible de charger la demande.'
+              : 'Unable to load request.')
         );
       })
       .finally(() => setLoading(false));

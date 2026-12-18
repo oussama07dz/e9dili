@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 
@@ -30,6 +30,7 @@ export class ResetPasswordDto {
   @ApiProperty({ example: 'NewSecret123!' })
   @IsString()
   @IsNotEmpty()
+  @MinLength(8)
   newPassword: string;
 }
 
@@ -64,6 +65,7 @@ export class ChangePasswordDto {
   @ApiProperty({ example: 'NewSecret123!' })
   @IsString()
   @IsNotEmpty()
+  @MinLength(8)
   newPassword: string;
 }
 

@@ -26,8 +26,8 @@ export const translations = {
     heroTitle: 'كل ما تحتاجه لدارك، في مكان واحد.',
     heroSubtitle: 'تواصل مباشرة مع أحسن الحرفيين المؤهلين في بسكرة — تصليح، تركيب، وصيانة منزلية سريعة وبدون عمولة على الكاش.',
     searchPlaceholder: 'واش راك حاب تخدم؟ (كليماتيزور، سباكة، تريسيتي...)',
-    selectCommune: 'اختر البلدية (ولاية بسكرة)',
-    allCommunes: 'كل بلديات بسكرة',
+    selectCommune: 'اختر البلدية',
+    allCommunes: 'كل البلديات',
     findProBtn: 'ابحث عن حرفي',
     statsRating: '4.9/5',
     statsRatingSub: 'تقييمات موثقة من زبائن حقيقيين',
@@ -69,7 +69,7 @@ export const translations = {
     urgencyEmergency: 'حالة طارئة (في أسرع وقت / اليوم)',
     urgencyEmergencyDesc: 'تدخل عاجل خلال ساعات',
     urgencyToday: 'اليوم أو خلال 24 ساعة',
-    urgencyTodayDesc: 'تدخل عادي خلال اليوم',
+    urgencyTodayDesc: 'تدخل عادي خلال 48 ساعة',
     urgencyStandard: 'خلال 48 ساعة',
     urgencyFlexible: 'أنا مرتاح في الوقت',
     urgencyFlexibleDesc: 'خلال الأيام القادمة حسب الاتفاق',
@@ -145,7 +145,7 @@ export const translations = {
     customerPortal: 'بوابة الزبون',
     activeRequests: 'طلبات الصيانة والتدخل',
     noRequestsYet: 'ليس لديك أي طلبات حالياً',
-    noRequestsSub: 'تحتاج تصليح مكيف، ترصيص أو كهرباء في بسكرة؟ انشر طلبك مجاناً وتلقى عروض الأسعار.',
+    noRequestsSub: 'تحتاج تصليح مكيف، ترصيص أو كهرباء؟ انشر طلبك مجاناً وتلقى عروض الأسعار.',
     postNewRequest: 'طلب خدمة جديدة',
     quotesReceivedCount: 'عروض الأسعار المستلمة',
     viewQuotesAndTrack: 'متابعة الطلب والعروض',
@@ -212,7 +212,7 @@ export const translations = {
     photosLabel: 'صور العطل أو الجهاز (اختياري - حتى 3 صور)',
     addPhoto: 'إضافة',
     maxPhotosAlert: 'الحد الأقصى هو 3 صور',
-    communeLabel: 'بلدية التدخل (بسكرة)',
+    communeLabel: 'بلدية التدخل',
     urgentToday: '🚨 عاجل اليوم',
     within24h: 'خلال 24 ساعة',
     thisWeek: 'خلال هذا الأسبوع',
@@ -254,8 +254,8 @@ export const translations = {
     heroTitle: 'Tout pour votre maison, en un clic.',
     heroSubtitle: 'Trouvez les meilleurs artisans locaux à Biskra — dépannage, plomberie, climatisation et électricité. Devis rapides et zéro commission sur le paiement en espèces.',
     searchPlaceholder: 'De quoi avez-vous besoin ? (Climatisation, Plomberie, Électricité...)',
-    selectCommune: 'Sélectionner la commune (Wilaya de Biskra)',
-    allCommunes: 'Toutes les communes de Biskra',
+    selectCommune: 'Sélectionner la commune',
+    allCommunes: 'Toutes les communes',
     findProBtn: 'Trouver un artisan',
     statsRating: '4.9/5',
     statsRatingSub: 'Évaluations certifiées de clients réels',
@@ -297,7 +297,7 @@ export const translations = {
     urgencyEmergency: 'Urgence immédiate (Aujourd’hui)',
     urgencyEmergencyDesc: 'Intervention prioritaire sous quelques heures',
     urgencyToday: 'Sous 24 heures',
-    urgencyTodayDesc: 'Intervention standard dans la journée',
+    urgencyTodayDesc: 'Intervention standard sous 48 heures',
     urgencyStandard: 'Sous 48 heures',
     urgencyFlexible: 'Flexible / Cette semaine',
     urgencyFlexibleDesc: 'Selon les disponibilités de l’artisan',
@@ -318,7 +318,7 @@ export const translations = {
     requestSuccessTitle: 'Demande publiée avec succès !',
     requestSuccessDesc: 'Votre demande a été transmise aux artisans qualifiés à proximité. Vous recevrez leurs devis très prochainement.',
 
-    proLeadsTitle: 'Demandes clients récentes à Biskra',
+    proLeadsTitle: 'Demandes clients récentes dans votre zone',
     proLeadsSub: 'Chantiers et dépannages vérifiés dans votre secteur. Envoyez votre proposition.',
     distanceKm: 'Distance',
     submitQuoteBtn: 'Envoyer un devis (10 crédits)',
@@ -373,7 +373,7 @@ export const translations = {
     customerPortal: 'Espace Client',
     activeRequests: 'Vos demandes d’intervention',
     noRequestsYet: 'Aucune demande pour le moment',
-    noRequestsSub: 'Besoin d’une réparation de clim, d’une fuite d’eau ou d’un électricien à Biskra ?',
+    noRequestsSub: 'Besoin d’une réparation de clim, d’une fuite d’eau ou d’un électricien ?',
     postNewRequest: 'Nouvelle demande',
     quotesReceivedCount: 'Devis reçus',
     viewQuotesAndTrack: 'Voir les devis & Suivre',
@@ -403,7 +403,7 @@ export const translations = {
     footerBiskraCommunesList: 'Disponible à Biskra Ville, Chetma, Tolga, Sidi Okba, El Kantara, Zeribet El Oued et les 27 communes.',
     footerNationalExpansion: 'Extension progressive aux 58 Wilayas',
     footerPrivacy: 'Confidentialité',
-    footerSupport: 'Support Biskra',
+    footerSupport: 'Support',
     home: 'Accueil',
     verified: 'Vérifié',
     verifiedBadge: 'Pro Vérifié',
@@ -440,7 +440,7 @@ export const translations = {
     photosLabel: 'Photos de la panne (optionnel - max 3)',
     addPhoto: 'Ajouter',
     maxPhotosAlert: 'Maximum 3 photos autorisées',
-    communeLabel: 'Commune d’intervention (Biskra)',
+    communeLabel: 'Commune d’intervention',
     urgentToday: '🚨 Urgent (Aujourd’hui)',
     within24h: 'Sous 24h',
     thisWeek: 'Cette semaine',
@@ -482,8 +482,8 @@ export const translations = {
     heroTitle: 'Everything for your home, in one click.',
     heroSubtitle: 'Connect directly with top certified local artisans in Biskra — repairs, installation, plumbing, cooling, and electrical work. Zero commission on cash payments.',
     searchPlaceholder: 'What service do you need? (AC repair, plumbing, electrical...)',
-    selectCommune: 'Select commune (Biskra Province)',
-    allCommunes: 'All Biskra Communes',
+    selectCommune: 'Select commune',
+    allCommunes: 'All Communes',
     findProBtn: 'Find an Artisan',
     statsRating: '4.9/5',
     statsRatingSub: 'Certified reviews from verified homeowners',
@@ -525,7 +525,7 @@ export const translations = {
     urgencyEmergency: 'Immediate Emergency (Today)',
     urgencyEmergencyDesc: 'Priority intervention within hours',
     urgencyToday: 'Within 24 Hours',
-    urgencyTodayDesc: 'Standard intervention today',
+    urgencyTodayDesc: 'Standard intervention within 48 hours',
     urgencyStandard: 'Within 48 Hours',
     urgencyFlexible: 'Flexible / This Week',
     urgencyFlexibleDesc: 'Scheduled based on artisan availability',
@@ -546,7 +546,7 @@ export const translations = {
     requestSuccessTitle: 'Request Published Successfully!',
     requestSuccessDesc: 'Your request has been dispatched to qualified artisans nearby. You will receive quotes shortly.',
 
-    proLeadsTitle: 'Recent Customer Requests in Biskra',
+    proLeadsTitle: 'Recent Customer Requests in Your Area',
     proLeadsSub: 'Verified repair jobs and interventions in your area. Submit your quote.',
     distanceKm: 'Distance',
     submitQuoteBtn: 'Submit Quote (10 credits)',
@@ -601,7 +601,7 @@ export const translations = {
     customerPortal: 'Customer Portal',
     activeRequests: 'Your Service Requests',
     noRequestsYet: 'No active requests at the moment',
-    noRequestsSub: 'Need an AC repair, leak fix, or electrician in Biskra? Post your request for free and receive quotes.',
+    noRequestsSub: 'Need an AC repair, leak fix, or electrician? Post your request for free and receive quotes.',
     postNewRequest: 'New Service Request',
     quotesReceivedCount: 'Quotes Received',
     viewQuotesAndTrack: 'View Quotes & Track',
@@ -631,7 +631,7 @@ export const translations = {
     footerBiskraCommunesList: 'Available in Biskra City, Chetma, Tolga, Sidi Okba, El Kantara, Zeribet El Oued, and all 27 communes.',
     footerNationalExpansion: 'Expanding soon to all 58 provinces',
     footerPrivacy: 'Privacy Policy',
-    footerSupport: 'Biskra Support',
+    footerSupport: 'Support',
     home: 'Home',
     verified: 'Verified',
     verifiedBadge: 'Verified Pro',
@@ -668,7 +668,7 @@ export const translations = {
     photosLabel: 'Photos of the defect/appliance (optional - max 3)',
     addPhoto: 'Add',
     maxPhotosAlert: 'Maximum 3 photos allowed',
-    communeLabel: 'Intervention Commune (Biskra)',
+    communeLabel: 'Intervention commune',
     urgentToday: '🚨 Urgent (Today)',
     within24h: 'Within 24h',
     thisWeek: 'This week',
@@ -713,6 +713,18 @@ export function formatServiceName(service: any, lang: Language): string {
   return service.nameFr || service.nameAr || '';
 }
 
+export function formatCategoryName(category: any, lang: Language): string {
+  if (!category) return '';
+  if (lang === 'ar') return category.nameAr || category.nameFr || '';
+  if (lang === 'fr') return category.nameFr || category.nameAr || '';
+  const slug = category.slug || '';
+  if (slug.includes('plomberie') || slug.includes('chauffage')) return 'Plumbing & Heating';
+  if (slug.includes('electricite')) return 'Electrical Systems';
+  if (slug.includes('climatisation') || slug.includes('froid')) return 'HVAC & Cooling';
+  if (slug.includes('electromenager')) return 'Appliance Repair';
+  return category.nameFr || category.nameAr || '';
+}
+
 export function formatCommuneName(commune: any, lang: Language): string {
   if (!commune) return '';
   if (lang === 'ar') return commune.nameAr || commune.nameFr || '';
@@ -720,10 +732,11 @@ export function formatCommuneName(commune: any, lang: Language): string {
 }
 
 export function formatWilayaName(wilaya: any, lang: Language): string {
-  if (!wilaya) return lang === 'ar' ? 'ولاية بسكرة (07)' : 'Wilaya de Biskra (07)';
+  if (!wilaya) return lang === 'ar' ? 'الجزائر' : lang === 'fr' ? 'Algérie' : 'Algeria';
   if (lang === 'ar') return wilaya.nameAr || wilaya.nameFr || '';
   if (lang === 'en') {
-    return wilaya.nameFr ? `${wilaya.nameFr} Province (${String(wilaya.code || 7).padStart(2, '0')})` : 'Biskra Province (07)';
+    const codeSuffix = wilaya.code ? ` (${String(wilaya.code).padStart(2, '0')})` : '';
+    return wilaya.nameFr ? `${wilaya.nameFr} Province${codeSuffix}` : wilaya.nameAr || '';
   }
   return wilaya.nameFr || wilaya.nameAr || '';
 }
@@ -921,6 +934,10 @@ export function formatQuestionOption(key: string, optionVal: any, lang: Language
     OVEN_STOVE: { ar: 'فرن أو طباخة', fr: 'Cuisinière / Four', en: 'Oven / Stove / Cooker' },
     DISHWASHER: { ar: 'غسالة أواني', fr: 'Lave-vaisselle', en: 'Dishwasher' },
     MICROWAVE: { ar: 'ميكروويف', fr: 'Micro-ondes', en: 'Microwave' },
+    TEMP_ISSUE: { ar: 'لا يبرد أو لا يسخن جيداً', fr: 'Ne refroidit / ne chauffe pas', en: 'Not cooling or heating properly' },
+    DRAIN_SPIN_ISSUE: { ar: 'مشكل في العصر أو تصريف الماء', fr: 'Problème essorage / vidange', en: 'Draining or spinning issue' },
+    STRANGE_NOISE: { ar: 'صوت غير طبيعي أو اهتزاز', fr: 'Bruit anormal ou vibrations', en: 'Unusual noise or vibration' },
+    ERROR_CODE: { ar: 'رمز خطأ / بطاقة إلكترونية', fr: 'Code erreur / carte électronique', en: 'Error code / control board' },
   };
 
   if (OPTION_TRANSLATIONS[upperVal]) {

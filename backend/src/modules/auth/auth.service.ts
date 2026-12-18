@@ -43,29 +43,32 @@ export class AuthService {
     const phoneNumber = dto.phoneNumber
       ? normalizeAlgerianPhone(dto.phoneNumber)
       : null;
+    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
 
-    if (!dto.email && !phoneNumber) {
+    if (!normalizedEmail && !phoneNumber) {
       throw new BadRequestException('At least email or phone number is required');
     }
 
     // Check duplicate email
-    if (dto.email) {
-      const existingEmail = await this.prisma.user.findUnique({
-        where: { email: dto.email.toLowerCase() },
-      });
-      if (existingEmail) {
-        throw new ConflictException('Email address is already registered');
-      }
+    const existingEmail = normalizedEmail
+      ? await this.prisma.user.findUnique({
+          where: { email: normalizedEmail },
+        })
+      : null;
+
+    if (existingEmail) {
+      throw new ConflictException('Email address is already registered');
     }
 
     // Check duplicate phone
-    if (phoneNumber) {
-      const existingPhone = await this.prisma.user.findUnique({
-        where: { phoneNumber },
-      });
-      if (existingPhone) {
-        throw new ConflictException('Phone number is already registered');
-      }
+    const existingPhone = phoneNumber
+      ? await this.prisma.user.findUnique({
+          where: { phoneNumber },
+        })
+      : null;
+
+    if (existingPhone) {
+      throw new ConflictException('Phone number is already registered');
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -74,7 +77,7 @@ export class AuthService {
     const user = await this.prisma.user.create({
       data: {
         fullName: dto.fullName.trim(),
-        email: dto.email ? dto.email.toLowerCase().trim() : null,
+        email: normalizedEmail,
         phoneNumber,
         passwordHash,
         role: dto.role || UserRole.CUSTOMER,
@@ -273,7 +276,8 @@ export class AuthService {
       { expiresIn: '1h' },
     );
 
-    const resetLink = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/fr/auth/reset-password?token=${resetToken}`;
+    const resetLocale = ['ar', 'fr', 'en'].includes(user.languagePref) ? user.languagePref : 'fr';
+    const resetLink = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/${resetLocale}/auth/reset-password?token=${resetToken}`;
 
     await this.notificationsService.sendEmail(
       user.email!,
@@ -389,37 +393,6 @@ export class AuthService {
     });
 
     return { success: true, message: 'Password updated successfully' };
-  }
-
-  async findOrCreateCustomer(fullName: string, phoneNumber?: string, email?: string) {
-    const normalizedPhone = phoneNumber ? normalizeAlgerianPhone(phoneNumber) : null;
-
-    let user = null;
-
-    if (normalizedPhone) {
-      user = await this.prisma.user.findUnique({
-        where: { phoneNumber: normalizedPhone },
-      });
-    }
-
-    if (!user && email) {
-      user = await this.prisma.user.findUnique({
-        where: { email: email.toLowerCase().trim() },
-      });
-    }
-
-    if (!user) {
-      user = await this.prisma.user.create({
-        data: {
-          fullName: fullName.trim(),
-          phoneNumber: normalizedPhone,
-          email: email ? email.toLowerCase().trim() : null,
-          role: UserRole.CUSTOMER,
-        },
-      });
-    }
-
-    return user;
   }
 
   private generateToken(user: { id: string; email?: string | null; role: string }) {

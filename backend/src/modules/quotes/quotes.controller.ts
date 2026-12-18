@@ -5,6 +5,7 @@ import {
   Param,
   Body,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -50,7 +51,7 @@ export class QuotesController {
   @ApiParam({ name: 'requestId', description: 'Service Request UUID' })
   @ApiResponse({ status: 200, description: 'List of quotes' })
   async getQuotesForRequest(
-    @Param('requestId') requestId: string,
+    @Param('requestId', new ParseUUIDPipe()) requestId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.quotesService.getQuotesForRequest(requestId, userId);
@@ -66,7 +67,7 @@ export class QuotesController {
   @ApiParam({ name: 'id', description: 'Quote UUID' })
   @ApiResponse({ status: 200, description: 'Quote accepted and mutual phone contact revealed' })
   async acceptQuote(
-    @Param('id') quoteId: string,
+    @Param('id', new ParseUUIDPipe()) quoteId: string,
     @CurrentUser('id') customerUserId: string,
   ) {
     return this.quotesService.acceptQuote(quoteId, customerUserId);
