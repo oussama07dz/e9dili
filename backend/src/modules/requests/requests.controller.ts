@@ -1,6 +1,7 @@
 import {
   Controller,
   Post,
+  Patch,
   Body,
   Get,
   Param,
@@ -28,12 +29,12 @@ export class RequestsController {
 
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @Roles(UserRole.CUSTOMER)
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Submit a new customer service request (with questionnaire responses & audio memo)',
     description:
-      'Requires an authenticated Customer (or Admin) account. Enforces active wilaya/commune validation.',
+      'Requires an authenticated Customer account. Enforces active wilaya/commune and JSON schema validation.',
   })
   @ApiResponse({ status: 201, description: 'Request created and ready for spatial dispatch' })
   @ApiResponse({ status: 400, description: 'Invalid input or commune/wilaya validation failed' })
@@ -54,6 +55,21 @@ export class RequestsController {
   @ApiResponse({ status: 200, description: 'List of customer requests with quote counts' })
   async getMyRequests(@CurrentUser('id') customerId: string) {
     return this.requestsService.getCustomerRequests(customerId);
+  }
+
+  @Patch(':id/complete')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Mark an assigned service request as completed',
+    description: 'Unlocks verified review submission and increments artisan completedJobsCount atomically.',
+  })
+  async completeRequest(
+    @Param('id') id: string,
+    @CurrentUser() currentUser: any,
+  ) {
+    return this.requestsService.completeRequest(id, currentUser);
   }
 
   @Get(':id')

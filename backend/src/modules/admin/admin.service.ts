@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { signPrivateDocumentUrl } from '../uploads/uploads.service';
 import { KycStatus, PaymentGateway } from '@prisma/client';
 import { ReviewKycDto, ReviewSlipDto, SlipReviewAction } from './dto/admin.dto';
 
@@ -35,7 +36,7 @@ export class AdminService {
 
   // --- KYC REVIEW ---
   async getPendingKycSubmissions() {
-    return this.prisma.proProfile.findMany({
+    const submissions = await this.prisma.proProfile.findMany({
       where: {
         kycStatus: { in: [KycStatus.PENDING, KycStatus.REJECTED] },
       },
@@ -54,7 +55,15 @@ export class AdminService {
         wilaya: { select: { code: true, nameAr: true, nameFr: true } },
       },
       orderBy: { updatedAt: 'desc' },
+      take: 100,
     });
+
+    return submissions.map((s) => ({
+      ...s,
+      kycIdCardFrontUrl: signPrivateDocumentUrl(s.kycIdCardFrontUrl),
+      kycIdCardBackUrl: signPrivateDocumentUrl(s.kycIdCardBackUrl),
+      kycArtisanCardUrl: signPrivateDocumentUrl(s.kycArtisanCardUrl),
+    }));
   }
 
   async reviewKyc(proId: string, dto: ReviewKycDto) {
@@ -87,10 +96,20 @@ export class AdminService {
   }
 
   // --- BARIDIMOB SLIPS REVIEW ---
-  async getPendingSlips() {
-    return this.prisma.walletTransaction.findMany({
+  async getPendingSlips(status?: string) {
+    const allowedStatuses = new Set(['PENDING', 'COMPLETED', 'REJECTED']);
+    const normalized = status?.toUpperCase();
+    const statusFilter =
+      normalized === 'ALL'
+        ? undefined
+        : normalized && allowedStatuses.has(normalized)
+        ? normalized
+        : 'PENDING';
+
+    const slips = await this.prisma.walletTransaction.findMany({
       where: {
         paymentGateway: PaymentGateway.BARIDIMOB_OFFLINE,
+        ...(statusFilter ? { status: statusFilter } : {}),
       },
       include: {
         pro: {
@@ -100,7 +119,13 @@ export class AdminService {
         },
       },
       orderBy: { createdAt: 'desc' },
+      take: 100,
     });
+
+    return slips.map((slip) => ({
+      ...slip,
+      proofImageUrl: signPrivateDocumentUrl(slip.proofImageUrl),
+    }));
   }
 
   async reviewSlip(txId: string, dto: ReviewSlipDto) {
@@ -171,26 +196,28 @@ export class AdminService {
   }
 
   async toggleWilaya(code: number) {
-    const wilaya = await this.prisma.wilaya.findUnique({
-      where: { code },
+    return this.prisma.$transaction(async (tx) => {
+      const wilaya = await tx.wilaya.findUnique({
+        where: { code },
+      });
+
+      if (!wilaya) {
+        throw new NotFoundException(`Wilaya with code ${code} not found`);
+      }
+
+      const updated = await tx.wilaya.update({
+        where: { code },
+        data: {
+          isActive: !wilaya.isActive,
+        },
+      });
+
+      return {
+        code: updated.code,
+        nameFr: updated.nameFr,
+        nameAr: updated.nameAr,
+        isActive: updated.isActive,
+      };
     });
-
-    if (!wilaya) {
-      throw new NotFoundException(`Wilaya with code ${code} not found`);
-    }
-
-    const updated = await this.prisma.wilaya.update({
-      where: { code },
-      data: {
-        isActive: !wilaya.isActive,
-      },
-    });
-
-    return {
-      code: updated.code,
-      nameFr: updated.nameFr,
-      nameAr: updated.nameAr,
-      isActive: updated.isActive,
-    };
   }
 }

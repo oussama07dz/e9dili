@@ -18,7 +18,10 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
         findMany: jest.fn(),
+        updateMany: jest.fn(),
       },
+      proProfile: { update: jest.fn() },
+      $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
 
     matchingService = {
@@ -113,7 +116,7 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
     expect(res.quotes[1].pro.user.phoneNumber).toBe('+213550222222');
   });
 
-  it('should only return the quoting pro own quote and keep customer phone hidden until accepted', async () => {
+  it('should only return the quoting pro own quote and hide customer name, avatar, phone, and address before acceptance', async () => {
     prisma.serviceRequest.findUnique.mockResolvedValue(sampleRequest);
 
     const res: any = await service.getRequestById(sampleRequest.id, {
@@ -123,6 +126,8 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
 
     expect(res.quotes).toHaveLength(1);
     expect(res.quotes[0].id).toBe('quote-1');
+    expect(res.customer.fullName).toBe('Client Eqdili');
+    expect(res.customer.avatarUrl).toBeNull();
     expect(res.customer.phoneNumber).toBeNull();
     expect(res.addressNotes).toBeNull();
   });
@@ -172,11 +177,20 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
       serviceSlug: 'reparation-climatiseur',
       wilayaCode: 7,
       communeId: 1,
-      intakeResponses: { issue: 'leak' },
+      intakeResponses: { issue_type: 'LEAK' },
     } as any;
 
     beforeEach(() => {
-      prisma.service.findFirst.mockResolvedValue({ id: 'srv-1' });
+      prisma.service.findFirst.mockResolvedValue({
+        id: 'srv-1',
+        intakeSchema: {
+          type: 'object',
+          required: ['issue_type'],
+          properties: {
+            issue_type: { type: 'string', enum: ['LEAK', 'CLOG'] },
+          },
+        },
+      });
       prisma.commune.findUnique.mockResolvedValue({
         id: 1,
         wilayaCode: 7,
@@ -254,7 +268,7 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
           serviceSlug: 'reparation-climatiseur',
           wilayaCode: 16,
           communeId: 505,
-          intakeResponses: {},
+          intakeResponses: { issue_type: 'LEAK' },
         } as any,
         { id: 'auth-customer-1', role: UserRole.CUSTOMER },
       );
@@ -262,6 +276,44 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
       expect(res.id).toBe('req-auth-2');
       expect(res.matchedProsCount).toBe(0);
       expect(prisma.serviceRequest.create).toHaveBeenCalled();
+    });
+
+    it('should reject invalid intakeResponses and data-URI voice notes', async () => {
+      await expect(
+        service.createRequest(
+          { ...baseDto, intakeResponses: { evil_unknown: 'boom' } },
+          { id: 'auth-customer-1', role: UserRole.CUSTOMER },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.createRequest(
+          { ...baseDto, voiceNoteUrl: 'data:audio/webm;base64,AAAA' },
+          { id: 'auth-customer-1', role: UserRole.CUSTOMER },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should transition ASSIGNED request to COMPLETED and increment completedJobsCount', async () => {
+      prisma.serviceRequest.findUnique.mockResolvedValue({
+        id: sampleRequest.id,
+        customerId: 'customer-owner-id',
+        status: 'ASSIGNED',
+        quotes: [{ id: 'q-1', proId: 'pro-profile-2' }],
+      });
+      prisma.serviceRequest.updateMany.mockResolvedValue({ count: 1 });
+      prisma.proProfile.update.mockResolvedValue({});
+
+      const res = await service.completeRequest(sampleRequest.id, {
+        id: 'customer-owner-id',
+        role: UserRole.CUSTOMER,
+      });
+
+      expect(res.status).toBe('COMPLETED');
+      expect(prisma.proProfile.update).toHaveBeenCalledWith({
+        where: { id: 'pro-profile-2' },
+        data: { completedJobsCount: { increment: 1 } },
+      });
     });
   });
 });

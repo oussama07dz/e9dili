@@ -87,7 +87,7 @@ export default function AuthModal({ isOpen, onClose, lang, onSuccess }: AuthModa
         const res = await registerUser(payload);
         const token = res.accessToken || res.token;
         if (token) {
-          setAuthSession(token, res.user);
+          await setAuthSession(token, res.user);
           if (onSuccess) onSuccess(res.user);
           onClose();
         }
@@ -95,7 +95,7 @@ export default function AuthModal({ isOpen, onClose, lang, onSuccess }: AuthModa
         const res = await loginUser({ identifier: emailOrPhone.trim(), password });
         const token = res.accessToken || res.token;
         if (token) {
-          setAuthSession(token, res.user);
+          await setAuthSession(token, res.user);
           if (onSuccess) onSuccess(res.user);
           onClose();
         }

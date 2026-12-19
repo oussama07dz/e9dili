@@ -8,6 +8,12 @@ import { PrismaService } from '../../database/prisma.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { QuoteStatus, RequestStatus } from '@prisma/client';
 
+function formatReviewerInitials(fullName?: string | null): string {
+  if (!fullName || !fullName.trim()) return 'Client Eqdili';
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  return parts.map((p) => `${p[0].toUpperCase()}.`).join(' ');
+}
+
 @Injectable()
 export class ReviewsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -31,8 +37,10 @@ export class ReviewsService {
       throw new ForbiddenException('Only the customer who created this request can leave a review');
     }
 
-    if (request.status !== RequestStatus.ASSIGNED && request.status !== RequestStatus.COMPLETED) {
-      throw new BadRequestException('A review can only be submitted once an artisan quote has been accepted');
+    if (request.status !== RequestStatus.COMPLETED) {
+      throw new BadRequestException(
+        'A verified review can only be submitted after the job is marked COMPLETED',
+      );
     }
 
     if (request.review) {
@@ -46,44 +54,46 @@ export class ReviewsService {
 
     const proId = acceptedQuote.proId;
 
-    // Create review and update request status to COMPLETED if not already
-    const [review] = await this.prisma.$transaction([
-      this.prisma.review.create({
-        data: {
-          requestId: request.id,
-          customerId,
-          proId,
-          rating: dto.rating,
-          comment: dto.comment,
-        },
-      }),
-      this.prisma.serviceRequest.update({
-        where: { id: request.id },
-        data: { status: RequestStatus.COMPLETED },
-      }),
-    ]);
+    // Create review and recalculate ProProfile aggregates inside a single transaction.
+    // completedJobsCount is incremented when the request transitions to COMPLETED.
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const review = await tx.review.create({
+          data: {
+            requestId: request.id,
+            customerId,
+            proId,
+            rating: dto.rating,
+            comment: dto.comment?.trim() || null,
+          },
+        });
 
-    // Recalculate ProProfile ratingAvg and reviewsCount
-    const aggregates = await this.prisma.review.aggregate({
-      where: { proId },
-      _avg: { rating: true },
-      _count: { rating: true },
-    });
+        const aggregates = await tx.review.aggregate({
+          where: { proId },
+          _avg: { rating: true },
+          _count: { rating: true },
+        });
 
-    await this.prisma.proProfile.update({
-      where: { id: proId },
-      data: {
-        ratingAvg: aggregates._avg.rating || 5.0,
-        reviewsCount: aggregates._count.rating || 1,
-        completedJobsCount: { increment: 1 },
-      },
-    });
+        await tx.proProfile.update({
+          where: { id: proId },
+          data: {
+            ratingAvg: aggregates._avg.rating ?? 0,
+            reviewsCount: aggregates._count.rating ?? 0,
+          },
+        });
 
-    return review;
+        return review;
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        throw new BadRequestException('A review has already been submitted for this service request');
+      }
+      throw err;
+    }
   }
 
   async getReviewsForPro(proId: string) {
-    return this.prisma.review.findMany({
+    const reviews = await this.prisma.review.findMany({
       where: { proId },
       include: {
         customer: {
@@ -96,5 +106,15 @@ export class ReviewsService {
       },
       orderBy: { createdAt: 'desc' },
     });
+
+    // Privacy: mask reviewer full names in public listings
+    return reviews.map((r) => ({
+      ...r,
+      customer: {
+        id: r.customer.id,
+        fullName: formatReviewerInitials(r.customer.fullName),
+        avatarUrl: r.customer.avatarUrl,
+      },
+    }));
   }
 }

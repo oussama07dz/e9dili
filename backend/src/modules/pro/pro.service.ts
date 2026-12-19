@@ -126,7 +126,7 @@ export class ProService {
     const { upgradedToPro, userRecord } = await this.prisma.$transaction(async (tx) => {
       const existingUser = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, role: true },
+        select: { id: true, email: true, role: true, phoneNumber: true },
       });
       if (!existingUser) {
         throw new NotFoundException('User not found');
@@ -160,8 +160,23 @@ export class ProService {
 
       const existingPro = await tx.proProfile.findUnique({
         where: { userId },
-        select: { id: true },
+        select: {
+          id: true,
+          kycStatus: true,
+          businessName: true,
+          wilayaCode: true,
+          communeId: true,
+        },
       });
+
+      const identityChanged = Boolean(
+        existingPro &&
+          existingPro.kycStatus === KycStatus.APPROVED &&
+          ((normalizedPhone && normalizedPhone !== existingUser.phoneNumber) ||
+            dto.businessName.trim() !== existingPro.businessName ||
+            dto.wilayaCode !== existingPro.wilayaCode ||
+            dto.communeId !== existingPro.communeId),
+      );
 
       const proProfile = existingPro
         ? await tx.proProfile.update({
@@ -174,6 +189,7 @@ export class ProService {
               latitude,
               longitude,
               coverageRadiusKm: dto.coverageRadiusKm || 25,
+              ...(identityChanged ? { kycStatus: KycStatus.PENDING } : {}),
             },
           })
         : await tx.proProfile.create({

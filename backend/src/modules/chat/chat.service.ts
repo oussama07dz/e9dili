@@ -170,6 +170,8 @@ export class ChatService {
   async getRoomMessages(roomId: string, userId: string, limit = 50) {
     await this.verifyParticipant(roomId, userId);
 
+    const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.trunc(limit) : 50, 1), 100);
+
     const messages = await this.prisma.chatMessage.findMany({
       where: { roomId },
       include: {
@@ -182,11 +184,11 @@ export class ChatService {
           },
         },
       },
-      orderBy: { createdAt: 'asc' },
-      take: limit,
+      orderBy: { createdAt: 'desc' },
+      take: safeLimit,
     });
 
-    return messages;
+    return messages.reverse();
   }
 
   /**

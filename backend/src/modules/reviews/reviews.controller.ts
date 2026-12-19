@@ -27,7 +27,7 @@ export class ReviewsController {
 
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @Roles(UserRole.CUSTOMER)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Submit a verified review for a completed service request' })
   @ApiResponse({ status: 201, description: 'Review submitted and rating calculated' })

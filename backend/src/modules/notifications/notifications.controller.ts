@@ -1,6 +1,7 @@
 import { Controller, Post, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
+import { PushSubscriptionDto } from './dto/push-subscription.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
@@ -16,7 +17,7 @@ export class NotificationsController {
   @ApiResponse({ status: 200, description: 'Subscription saved' })
   async subscribe(
     @CurrentUser('id') userId: string,
-    @Body() subscription: any,
+    @Body() subscription: PushSubscriptionDto,
   ) {
     return this.notificationsService.savePushSubscription(userId, subscription);
   }

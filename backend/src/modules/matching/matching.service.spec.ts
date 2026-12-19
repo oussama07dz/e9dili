@@ -57,8 +57,10 @@ describe('MatchingService Unit Tests', () => {
 
     const sql: string = prisma.$queryRawUnsafe.mock.calls[0][0];
     expect(sql).toContain("p.kyc_status = 'APPROVED'");
+    expect(sql).toContain('u.is_active = TRUE');
     expect(sql).toContain('w.is_active = TRUE');
     expect(sql).toContain('c.is_active = TRUE');
+    expect(sql).toContain('JOIN pro_profiles p ON p.id = $1::uuid');
 
     expect(leads).toEqual([
       {

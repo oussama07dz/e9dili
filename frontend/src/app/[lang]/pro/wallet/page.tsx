@@ -8,6 +8,7 @@ import {
   submitBaridiMobSlip,
   fetchWallet,
   createChargilyCheckout,
+  confirmSandboxCheckout,
   uploadFile,
   getFileUrl,
   clearAuthSession,
@@ -22,6 +23,7 @@ function ProWalletContent() {
   const lang: Language = resolveLanguage(rawLang);
   const t = translations[lang] || translations.ar;
   const checkoutStatus = searchParams?.get('status');
+  const checkoutIdParam = searchParams?.get('checkout_id');
 
   const configuredRip = process.env.NEXT_PUBLIC_BARIDIMOB_RIP?.replace(/\D/g, '') || '';
   const hasBaridimobAccount = configuredRip.length === 20;
@@ -44,6 +46,8 @@ function ProWalletContent() {
 
   const [chargilyLoading, setChargilyLoading] = useState(false);
   const [chargilyError, setChargilyError] = useState<string | null>(null);
+  const [sandboxConfirming, setSandboxConfirming] = useState(false);
+  const [sandboxConfirmed, setSandboxConfirmed] = useState(false);
   const [copiedRip, setCopiedRip] = useState(false);
 
   const loadWallet = () => {
@@ -213,7 +217,7 @@ function ProWalletContent() {
     if (tx.paymentGateway === 'BARIDIMOB_OFFLINE') {
       return lang === 'ar' ? 'تحويل بريدي موب' : lang === 'fr' ? 'Virement BaridiMob' : 'BaridiMob Transfer';
     }
-    return tx.description || tx.type;
+    return tx.notes || tx.type;
   };
 
   const balanceCredits = walletData?.walletBalanceCredits ?? 0;
@@ -225,34 +229,75 @@ function ProWalletContent() {
       <div className="space-y-8">
         {checkoutStatus && (
           <div
-            className={`rounded-xl p-4 border text-xs sm:text-sm font-semibold flex items-center gap-2.5 ${
+            className={`rounded-xl p-4 border text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2.5 ${
               checkoutStatus === 'failed'
                 ? 'bg-error-container text-on-error-container border-error/20'
                 : 'bg-surface-tint-teal text-secondary border-secondary/25'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">
-              {checkoutStatus === 'failed' ? 'error' : 'check_circle'}
-            </span>
-            <span>
-              {checkoutStatus === 'success'
-                ? lang === 'ar'
-                  ? 'تم استلام عملية الدفع بنجاح! سيتم تحديث رصيدك تلقائياً.'
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-[20px]">
+                {checkoutStatus === 'failed' ? 'error' : sandboxConfirmed ? 'check_circle' : 'schedule'}
+              </span>
+              <span>
+                {sandboxConfirmed
+                  ? lang === 'ar'
+                    ? 'تم تأكيد عملية الشحن التجريبية وتحديث رصيدك.'
+                    : lang === 'fr'
+                    ? 'Recharge Sandbox confirmée et solde mis à jour.'
+                    : 'Sandbox recharge confirmed and wallet updated.'
+                  : checkoutStatus === 'success'
+                  ? lang === 'ar'
+                    ? 'تم استلام العودة من Chargily. جارٍ التحقق من الرصيد عبر الخادم — سيظهر التحديث في سجل المعاملات عند تأكيد الدفع.'
+                    : lang === 'fr'
+                    ? 'Retour de Chargily reçu. Vérification auprès du serveur — le solde ne s’actualise qu’après confirmation du webhook.'
+                    : 'Returned from Chargily. Verifying with the server — credits appear only after webhook confirmation.'
+                  : checkoutStatus === 'sandbox_ready'
+                  ? lang === 'ar'
+                    ? 'تمت تهيئة جلسة Chargily التجريبية (Sandbox).'
+                    : lang === 'fr'
+                    ? 'Session Chargily initialisée en mode Sandbox de test.'
+                    : 'Chargily checkout initialized in test Sandbox mode.'
+                  : lang === 'ar'
+                  ? 'لم تكتمل عملية الدفع عبر Chargily. يمكنك المحاولة مجدداً.'
                   : lang === 'fr'
-                  ? 'Paiement confirmé ! Votre solde sera mis à jour automatiquement.'
-                  : 'Payment completed! Your wallet credits will update shortly.'
-                : checkoutStatus === 'sandbox_ready'
-                ? lang === 'ar'
-                  ? 'تمت محاكاة بوابة Chargily في وضع التجربة (Sandbox).'
-                  : lang === 'fr'
-                  ? 'Session Chargily initialisée en mode Sandbox de test.'
-                  : 'Chargily checkout initialized in test Sandbox mode.'
-                : lang === 'ar'
-                ? 'لم تكتمل عملية الدفع عبر Chargily. يمكنك المحاولة مجدداً.'
-                : lang === 'fr'
-                ? 'Le paiement Chargily a été annulé ou a échoué.'
-                : 'Chargily payment was cancelled or failed. Please try again.'}
-            </span>
+                  ? 'Le paiement Chargily a été annulé ou a échoué.'
+                  : 'Chargily payment was cancelled or failed. Please try again.'}
+              </span>
+            </div>
+            {checkoutStatus === 'sandbox_ready' &&
+              checkoutIdParam &&
+              checkoutIdParam.startsWith('mock_chk_') &&
+              !sandboxConfirmed && (
+                <button
+                  type="button"
+                  disabled={sandboxConfirming}
+                  onClick={async () => {
+                    const token = localStorage.getItem('eqdili_token');
+                    if (!token) return;
+                    setSandboxConfirming(true);
+                    setChargilyError(null);
+                    try {
+                      await confirmSandboxCheckout(checkoutIdParam, token);
+                      setSandboxConfirmed(true);
+                      loadWallet();
+                    } catch (err: any) {
+                      setChargilyError(err.message || 'Sandbox confirmation failed');
+                    } finally {
+                      setSandboxConfirming(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary text-xs font-bold hover:opacity-90 disabled:opacity-60"
+                >
+                  {sandboxConfirming
+                    ? '...'
+                    : lang === 'ar'
+                    ? 'تأكيد الدفع التجريبي'
+                    : lang === 'fr'
+                    ? 'Simuler paiement réussi'
+                    : 'Confirm Sandbox Payment'}
+                </button>
+              )}
           </div>
         )}
         {/* 1. Page Header & Plain Pricing Explanation (Stitch 14) */}

@@ -4,6 +4,9 @@ import {
   Post,
   Body,
   Headers,
+  Param,
+  HttpCode,
+  BadRequestException,
   UseGuards,
   Req,
 } from '@nestjs/common';
@@ -60,7 +63,21 @@ export class BillingController {
     return this.billingService.createRechargeCheckout(proUserId, dto);
   }
 
+  @Post('sandbox/confirm/:checkoutId')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.PRO, UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Complete a mock Chargily sandbox checkout (development only)' })
+  async confirmSandboxCheckout(
+    @CurrentUser('id') proUserId: string,
+    @Param('checkoutId') checkoutId: string,
+  ) {
+    return this.billingService.confirmSandboxCheckout(proUserId, checkoutId);
+  }
+
   @Post('chargily-webhook')
+  @HttpCode(200)
   @ApiOperation({
     summary: 'Chargily Pay v2 Webhook listener (HMAC SHA-256 signature verified)',
     description: 'Processes checkout.paid events and idempotently credits artisan wallets',
@@ -70,11 +87,11 @@ export class BillingController {
   async handleWebhook(
     @Req() req: any,
     @Headers('signature') signature: string,
-    @Body() body: any,
   ) {
-    // If rawBody is available, pass it; otherwise stringify the body
-    const rawPayload = req.rawBody ? req.rawBody : JSON.stringify(body);
-    return this.billingService.handleChargilyWebhook(rawPayload, signature);
+    if (!req.rawBody) {
+      throw new BadRequestException('Raw request body is required for webhook signature verification');
+    }
+    return this.billingService.handleChargilyWebhook(req.rawBody, signature);
   }
 
   @Post('baridimob-slip')

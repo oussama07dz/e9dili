@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { QuotesService } from './quotes.service';
 import { PrismaService } from '../../database/prisma.service';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { KycStatus, RequestStatus } from '@prisma/client';
+import { KycStatus, QuoteStatus, RequestStatus } from '@prisma/client';
 
 describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', () => {
   let service: QuotesService;
@@ -23,6 +23,10 @@ describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', (
       quote: {
         findUnique: jest.fn(),
         create: jest.fn(),
+        updateMany: jest.fn(),
+      },
+      chatRoom: {
+        upsert: jest.fn(),
       },
       walletTransaction: {
         create: jest.fn(),
@@ -149,5 +153,44 @@ describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', (
       }),
     ).rejects.toThrow(BadRequestException);
     expect(prisma.quote.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject acceptQuote for non-PENDING quotes or CANCELLED/COMPLETED requests', async () => {
+    prisma.quote.findUnique.mockResolvedValue({
+      id: 'q-1',
+      requestId: 'req-1',
+      proId: 'pro-1',
+      status: QuoteStatus.WITHDRAWN,
+      request: { customerId: 'cust-1', status: RequestStatus.OPEN, customer: {}, },
+      pro: { user: {} },
+    });
+
+    await expect(service.acceptQuote('q-1', 'cust-1')).rejects.toThrow(BadRequestException);
+
+    prisma.quote.findUnique.mockResolvedValue({
+      id: 'q-1',
+      requestId: 'req-1',
+      proId: 'pro-1',
+      status: QuoteStatus.PENDING,
+      request: { customerId: 'cust-1', status: RequestStatus.CANCELLED, customer: {} },
+      pro: { user: {} },
+    });
+
+    await expect(service.acceptQuote('q-1', 'cust-1')).rejects.toThrow(BadRequestException);
+  });
+
+  it('should fail acceptQuote with ConflictException on concurrent double-accept race', async () => {
+    prisma.quote.findUnique.mockResolvedValue({
+      id: 'q-1',
+      requestId: 'req-1',
+      proId: 'pro-1',
+      status: QuoteStatus.PENDING,
+      request: { customerId: 'cust-1', status: RequestStatus.OPEN, customer: {} },
+      pro: { user: {} },
+    });
+    prisma.quote.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.acceptQuote('q-1', 'cust-1')).rejects.toThrow(ConflictException);
+    expect(prisma.serviceRequest.updateMany).not.toHaveBeenCalled();
   });
 });

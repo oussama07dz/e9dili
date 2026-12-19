@@ -138,4 +138,45 @@ describe('ProService Unit Tests', () => {
     });
     expect(prisma.proCommuneCoverage.createMany).not.toHaveBeenCalled();
   });
+
+  it('should reset kycStatus to PENDING when an APPROVED pro changes identity fields', async () => {
+    prisma.commune.findUnique.mockResolvedValue({
+      id: 1,
+      wilayaCode: 7,
+      latitude: 34.85,
+      longitude: 5.72,
+      isActive: true,
+      wilaya: { code: 7, isActive: true },
+    });
+    prisma.service.findMany.mockResolvedValue([{ id: 'srv-1' }]);
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-pro-1',
+      email: 'pro@example.com',
+      phoneNumber: '+213661000000',
+      role: UserRole.PRO,
+    });
+    prisma.proProfile.findUnique
+      .mockResolvedValueOnce({
+        id: 'pro-1',
+        kycStatus: KycStatus.APPROVED,
+        businessName: 'Old Name',
+        wilayaCode: 7,
+        communeId: 1,
+      })
+      .mockResolvedValueOnce({ id: 'pro-1', kycStatus: KycStatus.PENDING });
+    prisma.proProfile.update.mockResolvedValue({ id: 'pro-1', kycStatus: KycStatus.PENDING });
+
+    await service.createOrUpdateProfile('user-pro-1', {
+      businessName: 'New Name',
+      wilayaCode: 7,
+      communeId: 1,
+      serviceSlugs: ['plomberie-generale'],
+    });
+
+    expect(prisma.proProfile.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ kycStatus: KycStatus.PENDING }),
+      }),
+    );
+  });
 });

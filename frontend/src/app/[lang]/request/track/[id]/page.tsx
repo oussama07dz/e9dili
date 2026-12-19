@@ -12,7 +12,14 @@ import {
   formatStatus,
   formatUrgency,
 } from '@/lib/translations';
-import { fetchRequestDetails, acceptQuote, submitReview, getFileUrl, clearAuthSession } from '@/lib/api';
+import {
+  fetchRequestDetails,
+  acceptQuote,
+  completeServiceRequest,
+  submitReview,
+  getFileUrl,
+  clearAuthSession,
+} from '@/lib/api';
 import RoleGuard from '@/components/RoleGuard';
 
 function RequestDetailsContent() {
@@ -31,6 +38,7 @@ function RequestDetailsContent() {
   // Quote Acceptance State
   const [acceptingQuoteId, setAcceptingQuoteId] = useState<string | null>(null);
   const [acceptedPhone, setAcceptedPhone] = useState<string | null>(null);
+  const [completingRequest, setCompletingRequest] = useState(false);
 
   // Review Dialog State
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -142,8 +150,9 @@ function RequestDetailsContent() {
     setAcceptingQuoteId(quoteId);
     try {
       const res = await acceptQuote(quoteId, token);
-      if (res?.proPhone) {
-        setAcceptedPhone(res.proPhone);
+      const revealedPhone = res?.pro?.phoneNumber || res?.proPhone;
+      if (revealedPhone) {
+        setAcceptedPhone(revealedPhone);
       }
       loadData();
     } catch (err: any) {
@@ -410,16 +419,52 @@ function RequestDetailsContent() {
               )}
             </div>
 
-            {currentUserRole === 'CUSTOMER' && request.status !== 'COMPLETED' && !reviewSuccess && !request.review && (
-              <button
-                type="button"
-                onClick={() => setShowReviewModal(true)}
-                className="w-full min-h-[42px] rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[16px] text-amber-star">star</span>
-                <span>{t.writeReview}</span>
-              </button>
-            )}
+            {currentUserRole === 'CUSTOMER' &&
+              (request.status === 'ASSIGNED' || request.status === 'IN_PROGRESS') && (
+                <button
+                  type="button"
+                  disabled={completingRequest}
+                  onClick={async () => {
+                    const token = localStorage.getItem('eqdili_token');
+                    if (!token) return;
+                    setCompletingRequest(true);
+                    try {
+                      await completeServiceRequest(requestId, token);
+                      loadData();
+                    } catch (err: any) {
+                      alert(err.message || 'Error completing request');
+                    } finally {
+                      setCompletingRequest(false);
+                    }
+                  }}
+                  className="w-full min-h-[42px] rounded-xl bg-secondary hover:opacity-90 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">task_alt</span>
+                  <span>
+                    {completingRequest
+                      ? '...'
+                      : lang === 'ar'
+                      ? 'تأكيد إتمام الخدمة'
+                      : lang === 'fr'
+                      ? 'Marquer la prestation comme terminée'
+                      : 'Mark Job as Completed'}
+                  </span>
+                </button>
+              )}
+
+            {currentUserRole === 'CUSTOMER' &&
+              request.status === 'COMPLETED' &&
+              !reviewSuccess &&
+              !request.review && (
+                <button
+                  type="button"
+                  onClick={() => setShowReviewModal(true)}
+                  className="w-full min-h-[42px] rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-amber-star">star</span>
+                  <span>{t.writeReview}</span>
+                </button>
+              )}
           </section>
         )}
 

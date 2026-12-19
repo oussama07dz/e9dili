@@ -30,7 +30,7 @@ export class QuotesController {
   constructor(private readonly quotesService: QuotesService) {}
 
   @Post()
-  @Roles(UserRole.PRO, UserRole.ADMIN)
+  @Roles(UserRole.PRO)
   @ApiOperation({
     summary: 'Artisan submits a price estimate (Devis)',
     description:
@@ -58,7 +58,7 @@ export class QuotesController {
   }
 
   @Post(':id/accept')
-  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @Roles(UserRole.CUSTOMER)
   @ApiOperation({
     summary: 'Customer accepts an artisan quote',
     description:
