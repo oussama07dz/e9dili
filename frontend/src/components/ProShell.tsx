@@ -86,8 +86,8 @@ export default function ProShell({
     router.push('/' + segs.join('/'));
   };
 
-  const handleLogout = () => {
-    clearAuthSession();
+  const handleLogout = async () => {
+    await clearAuthSession();
     router.push(`/${lang}`);
   };
 

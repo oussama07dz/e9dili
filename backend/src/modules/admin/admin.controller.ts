@@ -4,6 +4,7 @@ import {
   Patch,
   Param,
   Body,
+  Query,
   UseGuards,
   ParseIntPipe,
   ParseUUIDPipe,
@@ -54,10 +55,10 @@ export class AdminController {
   }
 
   @Get('billing/slips')
-  @ApiOperation({ summary: 'List offline BaridiMob receipt slips' })
+  @ApiOperation({ summary: 'List offline BaridiMob receipt slips (defaults to PENDING; pass ?status=ALL for history)' })
   @ApiResponse({ status: 200, description: 'List of BaridiMob transactions' })
-  async getSlips() {
-    return this.adminService.getPendingSlips();
+  async getSlips(@Query('status') status?: string) {
+    return this.adminService.getPendingSlips(status);
   }
 
   @Patch('billing/slips/:txId/review')

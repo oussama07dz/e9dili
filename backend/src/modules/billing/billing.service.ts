@@ -7,19 +7,20 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { RechargePackDto } from './dto/recharge-pack.dto';
 import { BaridimobSlipDto } from './dto/baridimob-slip.dto';
+import { assertDocumentOwnedBy, signPrivateDocumentUrl } from '../uploads/uploads.service';
+import { getPrimaryFrontendUrl, isProductionRuntime } from '../../common/utils/env.util';
 import { PaymentGateway, TransactionType } from '@prisma/client';
 import * as crypto from 'crypto';
-import { getPrimaryFrontendUrl } from '../../common/utils/env.util';
 
 export interface CreditPack {
-  id: string;
-  credits: number;
-  priceDzd: number;
-  nameFr: string;
-  nameAr: string;
+  readonly id: string;
+  readonly credits: number;
+  readonly priceDzd: number;
+  readonly nameFr: string;
+  readonly nameAr: string;
 }
 
-export const CREDIT_PACKS: CreditPack[] = [
+export const CREDIT_PACKS: readonly CreditPack[] = [
   {
     id: 'starter_50',
     credits: 50,
@@ -41,7 +42,7 @@ export const CREDIT_PACKS: CreditPack[] = [
     nameFr: 'Pack Maître Artisan (300 Crédits)',
     nameAr: 'باقة المعلم (300 نقطة)',
   },
-];
+] as const;
 
 @Injectable()
 export class BillingService {
@@ -72,12 +73,17 @@ export class BillingService {
       walletBalanceCredits: pro.walletBalanceCredits,
       subscriptionTier: pro.subscriptionTier,
       subscriptionExpiresAt: pro.subscriptionExpiresAt,
-      transactions: pro.walletTransactions,
+      transactions: pro.walletTransactions.map((tx) => ({
+        ...tx,
+        proofImageUrl: signPrivateDocumentUrl(tx.proofImageUrl),
+      })),
     };
   }
 
   /**
    * Generates a Chargily Pay v2 Checkout session for Edahabia / CIB payment.
+   * Always records a server-side PENDING WalletTransaction keyed by chargilyCheckoutId
+   * so webhooks never trust client/metadata credit amounts.
    */
   async createRechargeCheckout(proUserId: string, dto: RechargePackDto) {
     const pro = await this.prisma.proProfile.findUnique({
@@ -94,17 +100,39 @@ export class BillingService {
       throw new BadRequestException(`Credit pack '${dto.packId}' not found`);
     }
 
+    const gateway =
+      dto.paymentMethod === 'cib'
+        ? PaymentGateway.CHARGILY_CIB
+        : PaymentGateway.CHARGILY_EDAHABIA;
+
     const apiUrl = process.env.CHARGILY_API_URL || 'https://pay.chargily.net/test/api/v2';
-    const apiKey = process.env.CHARGILY_API_SECRET;
+    const apiKey = process.env.CHARGILY_API_SECRET?.trim();
     const frontendUrl = getPrimaryFrontendUrl();
     const locale = dto.lang && ['ar', 'fr', 'en'].includes(dto.lang) ? dto.lang : 'fr';
 
-    // If sandbox / test mock mode (e.g. dummy key or local sandbox test)
+    // Sandbox mock mode strictly disabled in production runtimes
     if (!apiKey || apiKey.startsWith('test_sk_sandbox')) {
-      const mockCheckoutId = `mock_chk_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+      if (isProductionRuntime()) {
+        throw new BadRequestException('Chargily payment gateway is not configured in production');
+      }
+
+      const mockCheckoutId = `mock_chk_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+      await this.prisma.walletTransaction.create({
+        data: {
+          proId: pro.id,
+          type: TransactionType.WALLET_RECHARGE,
+          creditsDelta: pack.credits,
+          amountDzd: pack.priceDzd,
+          paymentGateway: gateway,
+          chargilyCheckoutId: mockCheckoutId,
+          notes: `Sandbox checkout (${pack.id})`,
+          status: 'PENDING',
+        },
+      });
+
       return {
         checkoutId: mockCheckoutId,
-        checkoutUrl: `${frontendUrl}/${locale}/pro/wallet?checkout_id=${mockCheckoutId}&status=sandbox_ready`,
+        checkoutUrl: `${frontendUrl}/${locale}/pro/wallet?checkout_id=${encodeURIComponent(mockCheckoutId)}&status=sandbox_ready`,
         amountDzd: pack.priceDzd,
         creditsToAdd: pack.credits,
         paymentMethod: dto.paymentMethod,
@@ -127,10 +155,8 @@ export class BillingService {
           failure_url: `${frontendUrl}/${locale}/pro/wallet?status=failed`,
           customer_id: pro.userId,
           metadata: {
-            proId: pro.id,
-            creditsToAdd: pack.credits,
-            amountDzd: pack.priceDzd,
             packId: pack.id,
+            proId: pro.id,
           },
         }),
       });
@@ -141,6 +167,23 @@ export class BillingService {
       }
 
       const checkoutData = await response.json();
+      if (!checkoutData?.id || !checkoutData?.checkout_url) {
+        throw new BadRequestException('Chargily returned an invalid checkout session');
+      }
+
+      await this.prisma.walletTransaction.create({
+        data: {
+          proId: pro.id,
+          type: TransactionType.WALLET_RECHARGE,
+          creditsDelta: pack.credits,
+          amountDzd: pack.priceDzd,
+          paymentGateway: gateway,
+          chargilyCheckoutId: String(checkoutData.id),
+          notes: `Chargily checkout (${pack.id})`,
+          status: 'PENDING',
+        },
+      });
+
       return {
         checkoutId: checkoutData.id,
         checkoutUrl: checkoutData.checkout_url,
@@ -149,19 +192,71 @@ export class BillingService {
         paymentMethod: dto.paymentMethod,
       };
     } catch (err: any) {
+      if (err instanceof BadRequestException) throw err;
       throw new BadRequestException(`Failed to initialize Chargily checkout: ${err.message}`);
     }
   }
 
   /**
+   * Dev-only endpoint to complete a sandbox mock checkout via the exact same atomic
+   * settlement logic used by live webhooks. Forbidden in production.
+   */
+  async confirmSandboxCheckout(proUserId: string, checkoutId: string) {
+    if (isProductionRuntime()) {
+      throw new ForbiddenException('Sandbox checkout confirmation is disabled in production');
+    }
+    if (!checkoutId || !checkoutId.startsWith('mock_chk_')) {
+      throw new BadRequestException('Invalid sandbox checkout ID');
+    }
+
+    const pro = await this.prisma.proProfile.findUnique({
+      where: { userId: proUserId },
+      select: { id: true },
+    });
+    if (!pro) {
+      throw new ForbiddenException('Only registered artisans can confirm wallet checkouts');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const pendingTx = await tx.walletTransaction.findUnique({
+        where: { chargilyCheckoutId: checkoutId },
+      });
+      if (!pendingTx || pendingTx.proId !== pro.id) {
+        throw new NotFoundException('Sandbox checkout not found for this artisan');
+      }
+      if (pendingTx.status === 'COMPLETED') {
+        return { received: true, message: 'Already processed (idempotent)', credited: 0 };
+      }
+
+      const updated = await tx.walletTransaction.updateMany({
+        where: { id: pendingTx.id, status: 'PENDING' },
+        data: { status: 'COMPLETED' },
+      });
+      if (updated.count !== 1) {
+        return { received: true, message: 'Already processed (idempotent)', credited: 0 };
+      }
+
+      await tx.proProfile.update({
+        where: { id: pendingTx.proId },
+        data: { walletBalanceCredits: { increment: pendingTx.creditsDelta } },
+      });
+
+      return { received: true, credited: pendingTx.creditsDelta };
+    });
+  }
+
+  /**
    * Listens for Chargily Pay v2 webhooks with HMAC SHA-256 signature verification.
-   * Invariant: Idempotent - Never credits the wallet twice for the same chargily_checkout_id.
+   * Security invariant: credits and proId come exclusively from the server-side PENDING
+   * WalletTransaction created at checkout time — never from webhook metadata.
    */
   async handleChargilyWebhook(rawBody: Buffer | string, signature: string) {
-    const secret = process.env.CHARGILY_API_SECRET || process.env.CHARGILY_WEBHOOK_SECRET;
+    const secret =
+      process.env.CHARGILY_WEBHOOK_SECRET?.trim() ||
+      process.env.CHARGILY_API_SECRET?.trim();
 
     if (!secret) {
-      throw new BadRequestException('Chargily secret key not configured');
+      throw new BadRequestException('Chargily webhook secret is not configured');
     }
 
     if (!signature || typeof signature !== 'string') {
@@ -194,58 +289,70 @@ export class BillingService {
 
     if (event.type === 'checkout.paid') {
       const checkout = event.data;
-      const { proId, creditsToAdd, amountDzd } = checkout?.metadata || {};
-      const parsedCredits = Number(creditsToAdd);
-
-      if (!checkout?.id || !proId || !Number.isFinite(parsedCredits) || parsedCredits <= 0) {
-        throw new BadRequestException('Invalid webhook metadata: missing checkout id, proId, or positive creditsToAdd');
+      if (!checkout?.id) {
+        throw new BadRequestException('Invalid webhook payload: missing checkout id');
       }
 
-      const gateway =
-        checkout.payment_method === 'cib'
-          ? PaymentGateway.CHARGILY_CIB
-          : PaymentGateway.CHARGILY_EDAHABIA;
+      if (String(checkout.status || '').toLowerCase() !== 'paid') {
+        throw new BadRequestException(`Checkout status is '${checkout.status}', expected 'paid'`);
+      }
 
-      // ATOMIC TRANSACTION + DB-level unique constraint idempotency
-      try {
-        const result = await this.prisma.$transaction(async (tx) => {
-          const existingTransaction = await tx.walletTransaction.findUnique({
-            where: { chargilyCheckoutId: String(checkout.id) },
-          });
+      if (String(checkout.currency || '').toLowerCase() !== 'dzd') {
+        throw new BadRequestException(`Unsupported checkout currency '${checkout.currency}'`);
+      }
 
-          if (existingTransaction) {
-            return { received: true, message: 'Already processed (idempotent)' };
-          }
+      const checkoutId = String(checkout.id);
 
-          await tx.walletTransaction.create({
-            data: {
-              proId: String(proId),
-              type: TransactionType.WALLET_RECHARGE,
-              creditsDelta: Math.trunc(parsedCredits),
-              amountDzd: Number(amountDzd || 0),
-              paymentGateway: gateway,
-              chargilyCheckoutId: String(checkout.id),
-              status: 'COMPLETED',
-            },
-          });
-
-          await tx.proProfile.update({
-            where: { id: String(proId) },
-            data: {
-              walletBalanceCredits: { increment: Math.trunc(parsedCredits) },
-            },
-          });
-
-          return { received: true, credited: Math.trunc(parsedCredits) };
+      // ATOMIC TRANSACTION against pre-recorded server-side PENDING transaction
+      return this.prisma.$transaction(async (tx) => {
+        const existingTransaction = await tx.walletTransaction.findUnique({
+          where: { chargilyCheckoutId: checkoutId },
         });
 
-        return result;
-      } catch (err: any) {
-        if (err?.code === 'P2002') {
+        if (!existingTransaction) {
+          throw new BadRequestException(`Unknown Chargily checkout ID '${checkoutId}'`);
+        }
+
+        if (existingTransaction.status === 'COMPLETED') {
           return { received: true, message: 'Already processed (idempotent)' };
         }
-        throw err;
-      }
+
+        if (existingTransaction.status !== 'PENDING') {
+          throw new BadRequestException(
+            `Checkout '${checkoutId}' cannot be settled from status '${existingTransaction.status}'`,
+          );
+        }
+
+        // Verify the paid amount matches the server-recorded pack price
+        const expectedAmount = Number(existingTransaction.amountDzd);
+        const paidAmount = Number(checkout.amount);
+        if (!Number.isFinite(paidAmount) || paidAmount !== expectedAmount) {
+          throw new BadRequestException(
+            `Paid amount (${checkout.amount}) does not match expected price (${expectedAmount})`,
+          );
+        }
+
+        const updated = await tx.walletTransaction.updateMany({
+          where: {
+            id: existingTransaction.id,
+            status: 'PENDING',
+          },
+          data: { status: 'COMPLETED' },
+        });
+
+        if (updated.count !== 1) {
+          return { received: true, message: 'Already processed (idempotent)' };
+        }
+
+        await tx.proProfile.update({
+          where: { id: existingTransaction.proId },
+          data: {
+            walletBalanceCredits: { increment: existingTransaction.creditsDelta },
+          },
+        });
+
+        return { received: true, credited: existingTransaction.creditsDelta };
+      });
     }
 
     return { received: true, event: event.type };
@@ -270,16 +377,16 @@ export class BillingService {
       throw new BadRequestException('Selected credit pack does not match the transferred amount');
     }
 
-    const estimatedCredits = matchedPack.credits;
+    const proofImageUrl = assertDocumentOwnedBy(dto.proofImageUrl, proUserId, 'proofImageUrl');
 
     const transaction = await this.prisma.walletTransaction.create({
       data: {
         proId: pro.id,
         type: TransactionType.WALLET_RECHARGE,
-        creditsDelta: estimatedCredits,
+        creditsDelta: matchedPack.credits,
         amountDzd: dto.amountDzd,
         paymentGateway: PaymentGateway.BARIDIMOB_OFFLINE,
-        proofImageUrl: dto.proofImageUrl,
+        proofImageUrl,
         notes: dto.notes?.trim() || null,
         status: 'PENDING', // Awaiting admin approval in Admin portal
       },
@@ -290,7 +397,8 @@ export class BillingService {
       message: 'Reçu BaridiMob soumis avec succès. Les crédits seront ajoutés après validation administrative.',
       transactionId: transaction.id,
       amountDzd: transaction.amountDzd,
-      pendingCredits: estimatedCredits,
+      pendingCredits: matchedPack.credits,
+      proofImageUrl: signPrivateDocumentUrl(transaction.proofImageUrl),
       status: transaction.status,
     };
   }

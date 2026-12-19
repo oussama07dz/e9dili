@@ -26,7 +26,10 @@ export function getApiBase(): string {
   if (process.env.NEXT_PUBLIC_API_URL) {
     return process.env.NEXT_PUBLIC_API_URL;
   }
-  if (typeof window !== 'undefined' && window.location?.hostname) {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    if (window.location.protocol === 'https:') {
+      return `${window.location.origin}/api/v1`;
+    }
     return `http://${window.location.hostname}:3000/api/v1`;
   }
   return 'http://localhost:3000/api/v1';
@@ -483,29 +486,38 @@ export async function sendChatMessageRest(roomId: string, content: string, token
 }
 
 // --- AUTH SESSION & COOKIE MANAGEMENT ---
-export function setAuthSession(token: string, user: any, silent = false) {
+// Middleware reads the HttpOnly cookie set by /api/auth/session (never document.cookie from JS).
+export async function setAuthSession(token: string, user: any, silent = false): Promise<void> {
   if (typeof window !== 'undefined') {
     localStorage.setItem('eqdili_token', token);
     localStorage.setItem('eqdili_user', JSON.stringify(user));
     localStorage.removeItem('eqdili_guest_request');
-    // Set cookies for Next.js middleware (7 days)
-    const maxAge = 60 * 60 * 24 * 7;
-    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `eqdili_token=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Lax${secureFlag}`;
-    document.cookie = `eqdili_role=${encodeURIComponent(user?.role || 'CUSTOMER')}; path=/; max-age=${maxAge}; SameSite=Lax${secureFlag}`;
+    const res = await fetch('/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData?.error || 'Failed to establish secure session cookie');
+    }
     if (!silent) {
       window.dispatchEvent(new Event('auth-change'));
     }
   }
 }
 
-export function clearAuthSession(silent = false) {
+export async function clearAuthSession(silent = false): Promise<void> {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('eqdili_token');
     localStorage.removeItem('eqdili_user');
-    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `eqdili_token=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
-    document.cookie = `eqdili_role=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
+    await Promise.allSettled([
+      fetch('/api/auth/session', { method: 'DELETE' }),
+      fetch(`${getApiBase()}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+      }),
+    ]);
     if (!silent) {
       window.dispatchEvent(new Event('auth-change'));
     }
@@ -575,7 +587,35 @@ export async function loginUser(credentials: { emailOrPhone?: string; identifier
 }
 
 export async function registerUser(data: any) {
+  const { role: _ignoredRole, ...customerPayload } = data || {};
   const res = await fetch(`${getApiBase()}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(customerPayload),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(extractApiErrorMessage(errorData, 'Registration failed'));
+  }
+  return await res.json();
+}
+
+export async function registerProAtomic(data: {
+  fullName: string;
+  email?: string;
+  phoneNumber: string;
+  password: string;
+  languagePref?: string;
+  businessName: string;
+  bio?: string;
+  wilayaCode: number;
+  communeId: number;
+  serviceSlugs: string[];
+  coverageRadiusKm?: number;
+  coverageCommuneIds?: number[];
+}) {
+  const res = await fetch(`${getApiBase()}/auth/register/pro`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -583,7 +623,31 @@ export async function registerUser(data: any) {
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(extractApiErrorMessage(errorData, 'Registration failed'));
+    throw new Error(extractApiErrorMessage(errorData, 'Pro registration failed'));
+  }
+  return await res.json();
+}
+
+export async function completeServiceRequest(requestId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/requests/${requestId}/complete`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(extractApiErrorMessage(errorData, 'Failed to mark request as completed'));
+  }
+  return await res.json();
+}
+
+export async function confirmSandboxCheckout(checkoutId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/billing/sandbox/confirm/${encodeURIComponent(checkoutId)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(extractApiErrorMessage(errorData, 'Failed to confirm sandbox checkout'));
   }
   return await res.json();
 }

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { SubmitKycDto } from './dto/submit-kyc.dto';
+import { assertDocumentOwnedBy, signPrivateDocumentUrl } from '../uploads/uploads.service';
 import { KycStatus } from '@prisma/client';
 
 @Injectable()
@@ -20,14 +21,20 @@ export class KycService {
       throw new BadRequestException('Artisan KYC is already approved');
     }
 
+    const idCardFrontUrl = assertDocumentOwnedBy(dto.idCardFrontUrl, userId, 'idCardFrontUrl');
+    const idCardBackUrl = assertDocumentOwnedBy(dto.idCardBackUrl, userId, 'idCardBackUrl');
+    const artisanCardUrl = dto.artisanCardUrl
+      ? assertDocumentOwnedBy(dto.artisanCardUrl, userId, 'artisanCardUrl')
+      : null;
+
     const updated = await this.prisma.proProfile.update({
       where: { id: proProfile.id },
       data: {
         kycStatus: KycStatus.PENDING,
-        kycNinNumber: dto.ninNumber,
-        kycIdCardFrontUrl: dto.idCardFrontUrl,
-        kycIdCardBackUrl: dto.idCardBackUrl,
-        kycArtisanCardUrl: dto.artisanCardUrl || null,
+        kycNinNumber: dto.ninNumber.trim(),
+        kycIdCardFrontUrl: idCardFrontUrl,
+        kycIdCardBackUrl: idCardBackUrl,
+        kycArtisanCardUrl: artisanCardUrl,
         kycRejectionReason: null,
       },
       select: {
@@ -44,7 +51,12 @@ export class KycService {
 
     return {
       message: 'KYC documents submitted successfully and are now under review',
-      profile: updated,
+      profile: {
+        ...updated,
+        kycIdCardFrontUrl: signPrivateDocumentUrl(updated.kycIdCardFrontUrl),
+        kycIdCardBackUrl: signPrivateDocumentUrl(updated.kycIdCardBackUrl),
+        kycArtisanCardUrl: signPrivateDocumentUrl(updated.kycArtisanCardUrl),
+      },
     };
   }
 
@@ -77,6 +89,12 @@ export class KycService {
       };
     }
 
-    return { ...proProfile, isComplete: true };
+    return {
+      ...proProfile,
+      kycIdCardFrontUrl: signPrivateDocumentUrl(proProfile.kycIdCardFrontUrl),
+      kycIdCardBackUrl: signPrivateDocumentUrl(proProfile.kycIdCardBackUrl),
+      kycArtisanCardUrl: signPrivateDocumentUrl(proProfile.kycArtisanCardUrl),
+      isComplete: true,
+    };
   }
 }

@@ -1,3 +1,5 @@
+import * as crypto from 'crypto';
+
 const DEV_JWT_FALLBACK = 'eqdili_dev_jwt_secret_super_secure_key_2026';
 
 export function isProductionRuntime(): boolean {
@@ -13,6 +15,54 @@ export function getJwtSecret(): string {
     throw new Error('JWT_SECRET environment variable must be set in production');
   }
   return DEV_JWT_FALLBACK;
+}
+
+export function getResetTokenSecret(): string {
+  const explicit = process.env.JWT_RESET_SECRET?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  return crypto
+    .createHmac('sha256', getJwtSecret())
+    .update('eqdili-pwd-reset-v1')
+    .digest('hex');
+}
+
+export function getUploadSigningSecret(): string {
+  const explicit = process.env.UPLOAD_SIGNING_SECRET?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  return crypto
+    .createHmac('sha256', getJwtSecret())
+    .update('eqdili-upload-sign-v1')
+    .digest('hex');
+}
+
+export function computePasswordVersion(passwordHash?: string | null): string {
+  return crypto
+    .createHash('sha256')
+    .update(passwordHash || 'oauth-only')
+    .digest('hex')
+    .slice(0, 16);
+}
+
+export function escapeHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function getPublicApiBaseUrl(): string {
+  const explicit = process.env.PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+  if (explicit) {
+    return explicit;
+  }
+  const port = process.env.PORT || 3000;
+  return `http://localhost:${port}`;
 }
 
 export function getAllowedOrigins(): string[] {

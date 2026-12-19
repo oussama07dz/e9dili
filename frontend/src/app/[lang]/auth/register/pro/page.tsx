@@ -12,7 +12,7 @@ import {
   formatServiceName,
 } from '@/lib/translations';
 import {
-  registerUser,
+  registerProAtomic,
   uploadFile,
   updateProProfile,
   submitKyc,
@@ -295,43 +295,51 @@ function ProRegisterContent() {
     setLoading(true);
     try {
       let token = localStorage.getItem('eqdili_token');
-
-      if (!isGoogleAuthed && !token) {
-        const regRes = await registerUser({
-          fullName,
-          email: email || undefined,
-          phoneNumber: phone || undefined,
-          password,
-          role: 'PRO',
-          languagePref: lang,
-        });
-        token = regRes.accessToken || regRes.token;
-        if (!token) throw new Error('Account creation failed');
-        setAuthSession(token, { ...regRes.user, role: 'PRO' });
-        setIsGoogleAuthed(true);
-      }
-
-      if (!token) throw new Error('Session expired, please log in again');
-
       const serviceObj = servicesList.find((s) => s.slug === selectedServiceSlug);
       const businessName = isCompany ? compName.trim() : fullName;
+      const computedBio = isCompany
+        ? `${compName.trim()} — ${formatServiceName(serviceObj || { slug: selectedServiceSlug }, lang)}${
+            compTaxId.trim() ? ` (${compTaxId.trim()})` : ''
+          }`
+        : formatServiceName(serviceObj || { slug: selectedServiceSlug }, lang);
 
-      const updatedProfile = await updateProProfile(
-        {
-          businessName,
-          bio: isCompany
-            ? `${compName.trim()} — ${formatServiceName(serviceObj || { slug: selectedServiceSlug }, lang)}${
-                compTaxId.trim() ? ` (${compTaxId.trim()})` : ''
-              }`
-            : formatServiceName(serviceObj || { slug: selectedServiceSlug }, lang),
+      let updatedProfile: any = null;
+
+      if (!isGoogleAuthed && !token) {
+        // Atomic single-transaction Pro registration (User + ProProfile + welcome bonus + services)
+        const regRes = await registerProAtomic({
+          fullName: fullName.trim(),
+          email: email || undefined,
           phoneNumber: phone,
+          password,
+          languagePref: lang,
+          businessName,
+          bio: computedBio,
           wilayaCode: Number(selectedWilaya),
           communeId: Number(selectedCommune),
           serviceSlugs: [selectedServiceSlug],
           coverageRadiusKm: isCompany ? 40 : 25,
-        },
-        token
-      );
+        });
+        token = regRes.accessToken || regRes.token;
+        if (!token) throw new Error('Account creation failed');
+        updatedProfile = regRes.proProfile || regRes.user?.proProfile || null;
+        await setAuthSession(token, { ...regRes.user, role: 'PRO', proProfile: updatedProfile });
+        setIsGoogleAuthed(true);
+      } else {
+        if (!token) throw new Error('Session expired, please log in again');
+        updatedProfile = await updateProProfile(
+          {
+            businessName,
+            bio: computedBio,
+            phoneNumber: phone,
+            wilayaCode: Number(selectedWilaya),
+            communeId: Number(selectedCommune),
+            serviceSlugs: [selectedServiceSlug],
+            coverageRadiusKm: isCompany ? 40 : 25,
+          },
+          token,
+        );
+      }
 
       if (cniFrontFile && cniBackFile && ninNumber.trim()) {
         const [frontRes, backRes] = await Promise.all([
@@ -356,7 +364,7 @@ function ProRegisterContent() {
 
       const storedUser = JSON.parse(localStorage.getItem('eqdili_user') || '{}');
       const nextToken = updatedProfile?.accessToken || token;
-      setAuthSession(nextToken, {
+      await setAuthSession(nextToken, {
         ...storedUser,
         role: storedUser.role === 'ADMIN' ? 'ADMIN' : 'PRO',
         fullName: storedUser.fullName || fullName,

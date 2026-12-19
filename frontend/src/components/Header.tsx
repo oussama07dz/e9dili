@@ -57,8 +57,17 @@ export default function Header({ lang }: { lang: Language }) {
     window.addEventListener('storage', syncUser);
 
     fetchWilayas(true).then((wList) => {
-      if (Array.isArray(wList) && wList.length > 0) {
+      if (!Array.isArray(wList) || wList.length === 0) return;
+      if (wList.length === 1) {
         setActiveWilayaLabel(formatWilayaName(wList[0], lang));
+      } else {
+        setActiveWilayaLabel(
+          lang === 'ar'
+            ? `${wList.length} ولايات نشطة`
+            : lang === 'fr'
+            ? `${wList.length} wilayas actives`
+            : `${wList.length} active wilayas`,
+        );
       }
     }).catch(() => {});
 
@@ -107,8 +116,8 @@ export default function Header({ lang }: { lang: Language }) {
     router.push('/' + segs.join('/'));
   };
 
-  const handleLogout = () => {
-    clearAuthSession();
+  const handleLogout = async () => {
+    await clearAuthSession();
     setCurrentUser(null);
     setUserMenuOpen(false);
     router.push(`/${lang}`);

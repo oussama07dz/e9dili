@@ -64,7 +64,7 @@ export default function GoogleAuthButton({
         const token = res.accessToken || res.token;
 
         if (token) {
-          setAuthSession(token, res.user);
+          await setAuthSession(token, res.user);
 
           if (onSuccess) {
             onSuccess(res.user);

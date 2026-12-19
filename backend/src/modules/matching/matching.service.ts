@@ -120,6 +120,7 @@ export class MatchingService {
       JOIN communes pc ON pc.id = p.commune_id
       WHERE 
           ps.service_id = $3::uuid
+          AND u.is_active = TRUE
           AND p.is_available = TRUE
           AND p.kyc_status = 'APPROVED'
           AND pw.is_active = TRUE
@@ -190,10 +191,11 @@ export class MatchingService {
       JOIN services s ON s.id = r.service_id
       JOIN communes c ON c.id = r.commune_id
       JOIN wilayas w ON w.code = r.wilaya_code
-      CROSS JOIN pro_profiles p
+      JOIN pro_profiles p ON p.id = $1::uuid
+      JOIN users u ON u.id = p.user_id
       JOIN pro_services ps ON ps.service_id = r.service_id AND ps.pro_id = p.id
       WHERE 
-          p.id = $1::uuid
+          u.is_active = TRUE
           AND p.is_available = TRUE
           AND p.kyc_status = 'APPROVED'
           AND w.is_active = TRUE

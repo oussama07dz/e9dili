@@ -7,7 +7,10 @@ function getWsUrl(): string {
   if (process.env.NEXT_PUBLIC_WS_URL) {
     return process.env.NEXT_PUBLIC_WS_URL;
   }
-  if (typeof window !== 'undefined' && window.location?.hostname) {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    if (window.location.protocol === 'https:') {
+      return `${window.location.origin}/chat`;
+    }
     return `http://${window.location.hostname}:3000/chat`;
   }
   return 'http://localhost:3000/chat';
@@ -77,19 +80,9 @@ export function useChatSocket(roomId: string, token: string) {
       appendUnique(msg);
     });
 
-    socket.on('message_received', (msg: ChatMessage) => {
-      appendUnique(msg);
-    });
-
     socket.on('user_typing', (data: { roomId: string; userId: string; isTyping?: boolean }) => {
       if (data.roomId === roomId) {
         setIsTyping(data.isTyping !== false);
-      }
-    });
-
-    socket.on('user_stopped_typing', (data: { roomId: string; userId: string }) => {
-      if (data.roomId === roomId) {
-        setIsTyping(false);
       }
     });
 

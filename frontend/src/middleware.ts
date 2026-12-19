@@ -87,13 +87,14 @@ async function parseAndVerifyToken(token: string | undefined): Promise<VerifiedS
     return null;
   }
 
-  // Cryptographically verify signature at the Edge whenever JWT_SECRET is configured
-  const secret = process.env.JWT_SECRET;
-  if (secret) {
-    const validSig = await verifyHs256Signature(`${headerB64}.${payloadB64}`, signatureB64, secret);
-    if (!validSig) {
-      return null;
-    }
+  // Fail closed: never accept unverified JWTs when JWT_SECRET is absent.
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    return null;
+  }
+  const validSig = await verifyHs256Signature(`${headerB64}.${payloadB64}`, signatureB64, secret);
+  if (!validSig) {
+    return null;
   }
 
   return {
@@ -102,9 +103,18 @@ async function parseAndVerifyToken(token: string | undefined): Promise<VerifiedS
   };
 }
 
-function clearAuthCookies(res: NextResponse): NextResponse {
-  res.cookies.set('eqdili_token', '', { path: '/', maxAge: 0, sameSite: 'lax' });
-  res.cookies.set('eqdili_role', '', { path: '/', maxAge: 0, sameSite: 'lax' });
+function isHttpsRequest(request: NextRequest): boolean {
+  const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (forwardedProto) {
+    return forwardedProto === 'https';
+  }
+  return request.nextUrl.protocol === 'https:';
+}
+
+function clearAuthCookies(res: NextResponse, request: NextRequest): NextResponse {
+  const isSecure = isHttpsRequest(request);
+  res.cookies.set('eqdili_token', '', { path: '/', maxAge: 0, httpOnly: true, sameSite: 'lax', secure: isSecure });
+  res.cookies.set('eqdili_role', '', { path: '/', maxAge: 0, httpOnly: true, sameSite: 'lax', secure: isSecure });
   return res;
 }
 
@@ -123,7 +133,7 @@ function redirectToLogin(
     }
   }
   const response = NextResponse.redirect(loginUrl);
-  return hadInvalidToken ? clearAuthCookies(response) : response;
+  return hadInvalidToken ? clearAuthCookies(response, request) : response;
 }
 
 function redirectRoleMismatch(request: NextRequest, lang: string, role: UserRole, notice = 'unauthorized'): NextResponse {
@@ -158,7 +168,10 @@ export async function middleware(request: NextRequest) {
   }
 
   const maybeLang = segments[0];
-  const lang = SUPPORTED_LANGS.includes(maybeLang) ? maybeLang : 'ar';
+  if (!SUPPORTED_LANGS.includes(maybeLang)) {
+    return NextResponse.next();
+  }
+  const lang = maybeLang;
   const subPath = segments.slice(1).join('/');
 
   const rawToken = request.cookies.get('eqdili_token')?.value;
@@ -244,7 +257,7 @@ export async function middleware(request: NextRequest) {
   }
 
   const response = NextResponse.next();
-  return hadInvalidToken ? clearAuthCookies(response) : response;
+  return hadInvalidToken ? clearAuthCookies(response, request) : response;
 }
 
 export const config = {

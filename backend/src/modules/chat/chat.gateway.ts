@@ -11,7 +11,8 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ChatService } from './chat.service';
 import { SendMessageDto } from './dto/send-message.dto';
-import { getJwtSecret, isOriginAllowed } from '../../common/utils/env.util';
+import { PrismaService } from '../../database/prisma.service';
+import { computePasswordVersion, getJwtSecret, isOriginAllowed } from '../../common/utils/env.util';
 
 @WebSocketGateway({
   cors: {
@@ -29,10 +30,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private chatService: ChatService,
     private jwtService: JwtService,
+    private prisma: PrismaService,
   ) {}
 
   /**
-   * Handle incoming socket connection with JWT authentication.
+   * Handle incoming socket connection with JWT authentication + active account check.
    */
   async handleConnection(client: Socket) {
     try {
@@ -46,11 +48,24 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       const secret = getJwtSecret();
-      const cleanToken = token.replace('Bearer ', '');
+      const cleanToken = String(token).replace(/^Bearer\s+/i, '');
       const payload = this.jwtService.verify(cleanToken, { secret });
 
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { id: true, isActive: true, passwordHash: true },
+      });
+      if (!user || !user.isActive) {
+        client.disconnect();
+        return;
+      }
+      if (payload.pver && payload.pver !== computePasswordVersion(user.passwordHash)) {
+        client.disconnect();
+        return;
+      }
+
       client.data.user = payload;
-    } catch (err) {
+    } catch {
       client.disconnect();
     }
   }

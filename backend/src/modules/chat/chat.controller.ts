@@ -18,7 +18,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { ChatService } from './chat.service';
-import { SendMessageDto } from './dto/send-message.dto';
+import { SendMessageBodyDto } from './dto/send-message-body.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
@@ -44,9 +44,14 @@ export class ChatController {
   async getRoomMessages(
     @Param('roomId', new ParseUUIDPipe()) roomId: string,
     @CurrentUser('id') userId: string,
-    @Query('limit') limit?: number,
+    @Query('limit') limit?: string,
   ) {
-    return this.chatService.getRoomMessages(roomId, userId, limit ? Number(limit) : 50);
+    const parsedLimit = limit ? Number(limit) : 50;
+    return this.chatService.getRoomMessages(
+      roomId,
+      userId,
+      Number.isFinite(parsedLimit) ? parsedLimit : 50,
+    );
   }
 
   @Post('rooms/:roomId/messages')
@@ -56,7 +61,7 @@ export class ChatController {
   async sendMessage(
     @Param('roomId', new ParseUUIDPipe()) roomId: string,
     @CurrentUser('id') userId: string,
-    @Body() body: Omit<SendMessageDto, 'roomId'>,
+    @Body() body: SendMessageBodyDto,
   ) {
     return this.chatService.saveMessage(userId, {
       roomId,

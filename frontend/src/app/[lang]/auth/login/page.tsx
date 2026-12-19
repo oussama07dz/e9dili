@@ -53,7 +53,7 @@ function LoginContent() {
       const res = await loginUser({ identifier: identifier.trim(), password });
       const token = res.accessToken || res.token;
       if (token) {
-        setAuthSession(token, res.user);
+        await setAuthSession(token, res.user);
         const explicitRedirect = searchParams.get('redirect');
         const target = resolveSafeRoleRedirect(lang, res.user?.role, explicitRedirect);
         router.push(target);

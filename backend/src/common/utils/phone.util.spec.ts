@@ -1,4 +1,9 @@
-import { normalizeAlgerianPhone } from './phone.util';
+import { BadRequestException } from '@nestjs/common';
+import {
+  looksLikePhoneNumber,
+  normalizeAlgerianPhone,
+  tryNormalizeAlgerianPhone,
+} from './phone.util';
 
 describe('Algerian Phone Number E.164 Normalizer', () => {
   it('should normalize standard 10-digit mobile starting with 06 (Mobilis)', () => {
@@ -29,5 +34,15 @@ describe('Algerian Phone Number E.164 Normalizer', () => {
     expect(normalizeAlgerianPhone('06 61 23 45 67')).toBe('+213661234567');
     expect(normalizeAlgerianPhone('05-50-12-34-56')).toBe('+213550123456');
     expect(normalizeAlgerianPhone('+213.770.98.76.54')).toBe('+213770987654');
+  });
+
+  it('should strictly reject malformed strings, emails, and non-mobile prefixes', () => {
+    expect(() => normalizeAlgerianPhone('abc')).toThrow(BadRequestException);
+    expect(() => normalizeAlgerianPhone('foo@bar.com')).toThrow(BadRequestException);
+    expect(() => normalizeAlgerianPhone('0412345678')).toThrow(BadRequestException);
+    expect(() => normalizeAlgerianPhone('+21366123')).toThrow(BadRequestException);
+    expect(tryNormalizeAlgerianPhone('foo@bar.com')).toBeNull();
+    expect(looksLikePhoneNumber('foo@bar.com')).toBe(false);
+    expect(looksLikePhoneNumber('0661234567')).toBe(true);
   });
 });

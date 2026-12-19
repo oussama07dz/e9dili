@@ -19,25 +19,24 @@ async function main() {
           nameAr: w.name_ar,
           nameFr: w.name_fr,
           slug: w.slug,
-          isActive: w.is_active,
         },
         create: {
           code: w.code,
           nameAr: w.name_ar,
           nameFr: w.name_fr,
           slug: w.slug,
-          isActive: w.is_active,
+          isActive: Boolean(w.is_active),
         },
       });
     }
     console.log('✅ Wilayas seeded successfully.');
   }
 
-  // 2. Seed Communes (Wilaya 07 Biskra 27 Communes)
+  // 2. Seed Communes (from dataset; preserve admin-toggled isActive flags on re-seed)
   const communesPath = path.resolve(__dirname, '../../data/algeria_communes.json');
   if (fs.existsSync(communesPath)) {
     const communesData = JSON.parse(fs.readFileSync(communesPath, 'utf8'));
-    console.log(`📍 Seeding ${communesData.length} Communes for Biskra (07)...`);
+    console.log(`📍 Seeding ${communesData.length} Communes...`);
     for (const c of communesData) {
       await prisma.commune.upsert({
         where: { id: c.id },
@@ -49,7 +48,6 @@ async function main() {
           slug: c.slug,
           latitude: c.latitude,
           longitude: c.longitude,
-          isActive: c.is_active,
         },
         create: {
           id: c.id,
@@ -60,7 +58,7 @@ async function main() {
           slug: c.slug,
           latitude: c.latitude,
           longitude: c.longitude,
-          isActive: c.is_active,
+          isActive: Boolean(c.is_active),
         },
       });
     }
@@ -95,7 +93,7 @@ async function main() {
     title: 'Demande Climatisation & Froid',
     title_en: 'HVAC & Cooling Service Request',
     type: 'object',
-    required: ['system_type', 'issue_type', 'urgency', 'housing_type'],
+    required: ['system_type', 'issue_type'],
     properties: {
       system_type: {
         type: 'string',
@@ -192,7 +190,7 @@ async function main() {
     title: 'Demande Plomberie & Chauffage',
     title_en: 'Plumbing & Heating Service Request',
     type: 'object',
-    required: ['issue_type', 'location_in_home', 'urgency', 'housing_type'],
+    required: ['issue_type', 'location_in_home'],
     properties: {
       issue_type: {
         type: 'string',
@@ -271,7 +269,7 @@ async function main() {
     title: 'Demande Électricité Générale',
     title_en: 'Electrical Systems Service Request',
     type: 'object',
-    required: ['issue_type', 'urgency', 'housing_type'],
+    required: ['issue_type'],
     properties: {
       issue_type: {
         type: 'string',
@@ -342,7 +340,7 @@ async function main() {
     title: 'Demande Dépannage Électroménager',
     title_en: 'Appliance Repair Service Request',
     type: 'object',
-    required: ['appliance_type', 'issue_type', 'urgency', 'housing_type'],
+    required: ['appliance_type', 'issue_type'],
     properties: {
       appliance_type: {
         type: 'string',

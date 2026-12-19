@@ -1,8 +1,11 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import { Language, resolveLanguage, isRtlLang } from '@/lib/translations';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
+
+const SUPPORTED_LANGS = new Set<string>(['ar', 'fr', 'en']);
 
 const LANG_METADATA: Record<Language, { title: string; description: string }> = {
   ar: {
@@ -43,6 +46,9 @@ export default async function LangLayout({
   params: Promise<{ lang: string }>;
 }) {
   const { lang: rawLang } = await params;
+  if (!SUPPORTED_LANGS.has(rawLang)) {
+    notFound();
+  }
   const lang: Language = resolveLanguage(rawLang);
   const isRtl = isRtlLang(lang);
 

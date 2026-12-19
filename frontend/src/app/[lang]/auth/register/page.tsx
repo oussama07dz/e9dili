@@ -113,7 +113,7 @@ function RegisterContent() {
 
       const token = res.accessToken || res.token;
       if (token) {
-        setAuthSession(token, res.user);
+        await setAuthSession(token, res.user);
         router.push(resolveSafeRoleRedirect(lang, res.user?.role, rawRedirect));
       } else {
         throw new Error(lang === 'ar' ? 'فشل إنشاء الحساب' : 'Registration failed');

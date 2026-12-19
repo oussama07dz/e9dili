@@ -179,8 +179,8 @@ function ProfileContent() {
     }
   };
 
-  const handleLogout = () => {
-    clearAuthSession();
+  const handleLogout = async () => {
+    await clearAuthSession();
     router.push(`/${lang}`);
   };
 

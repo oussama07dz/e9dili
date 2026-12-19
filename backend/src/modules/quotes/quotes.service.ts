@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateQuoteDto } from './dto/create-quote.dto';
+import { assertDocumentOwnedBy } from '../uploads/uploads.service';
 import {
   RequestStatus,
   QuoteStatus,
@@ -27,6 +28,20 @@ export class QuotesService {
    * 4. Double-spend prevention.
    */
   async submitQuote(proUserId: string, dto: CreateQuoteDto) {
+    if (
+      dto.estimatedPriceMaxDzd !== undefined &&
+      dto.estimatedPriceMaxDzd !== null &&
+      dto.estimatedPriceMaxDzd < dto.estimatedPriceMinDzd
+    ) {
+      throw new BadRequestException(
+        'estimatedPriceMaxDzd must be greater than or equal to estimatedPriceMinDzd',
+      );
+    }
+
+    const devisPdfUrl = dto.devisPdfUrl
+      ? assertDocumentOwnedBy(dto.devisPdfUrl, proUserId, 'devisPdfUrl')
+      : null;
+
     // 1. Verify Pro Profile
     const pro = await this.prisma.proProfile.findUnique({
       where: { userId: proUserId },
@@ -171,7 +186,7 @@ export class QuotesService {
             estimatedPriceMinDzd: dto.estimatedPriceMinDzd,
             estimatedPriceMaxDzd: dto.estimatedPriceMaxDzd || null,
             message: dto.message.trim(),
-            devisPdfUrl: dto.devisPdfUrl || null,
+            devisPdfUrl,
             leadCreditsPaid: leadCostCredits,
             status: QuoteStatus.PENDING,
           },
@@ -315,31 +330,62 @@ export class QuotesService {
       throw new ForbiddenException('Only the customer who created the request can accept a quote');
     }
 
-    if (quote.status === QuoteStatus.ACCEPTED) {
-      throw new BadRequestException('This quote has already been accepted');
+    if (quote.status !== QuoteStatus.PENDING) {
+      throw new BadRequestException(
+        `Only PENDING quotes can be accepted (current status: ${quote.status})`,
+      );
     }
 
-    // Atomic acceptance transaction
+    if (
+      quote.request.status !== RequestStatus.OPEN &&
+      quote.request.status !== RequestStatus.QUOTED
+    ) {
+      throw new BadRequestException(
+        `Cannot accept a quote for a request in status '${quote.request.status}'`,
+      );
+    }
+
+    // Atomic locked acceptance transaction (prevents double-accept races & invalid state transitions)
     await this.prisma.$transaction(async (tx) => {
-      // 1. Accept this quote
-      await tx.quote.update({
-        where: { id: quoteId },
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM service_requests WHERE id = ${quote.requestId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM quotes WHERE id = ${quoteId}::uuid FOR UPDATE`;
+      }
+
+      // 1. Conditionally accept this quote only if still PENDING
+      const accepted = await tx.quote.updateMany({
+        where: {
+          id: quoteId,
+          status: QuoteStatus.PENDING,
+        },
         data: { status: QuoteStatus.ACCEPTED },
       });
 
-      // 2. Decline all other quotes for this request
+      if (accepted.count !== 1) {
+        throw new ConflictException('This quote is no longer pending or was already processed');
+      }
+
+      // 2. Conditionally mark request as ASSIGNED only if still OPEN or QUOTED
+      const assigned = await tx.serviceRequest.updateMany({
+        where: {
+          id: quote.requestId,
+          status: { in: [RequestStatus.OPEN, RequestStatus.QUOTED] },
+        },
+        data: { status: RequestStatus.ASSIGNED },
+      });
+
+      if (assigned.count !== 1) {
+        throw new ConflictException('This service request is no longer accepting quote selections');
+      }
+
+      // 3. Decline all other PENDING quotes for this request
       await tx.quote.updateMany({
         where: {
           requestId: quote.requestId,
           id: { not: quoteId },
+          status: QuoteStatus.PENDING,
         },
         data: { status: QuoteStatus.DECLINED },
-      });
-
-      // 3. Mark request as ASSIGNED
-      await tx.serviceRequest.update({
-        where: { id: quote.requestId },
-        data: { status: RequestStatus.ASSIGNED },
       });
 
       // 4. Initialize Chat Room between Customer and Pro

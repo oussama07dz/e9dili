@@ -659,7 +659,7 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
         }
 
         if (authRes.user?.role === 'PRO' || authRes.user?.role === 'ADMIN') {
-          setAuthSession(issuedToken, authRes.user);
+          await setAuthSession(issuedToken, authRes.user);
           setErrorMessage(
             lang === 'ar'
               ? 'حساب الحرفي أو المشرف لا يمكنه إرسال طلب زبون. يرجى استخدام حساب زبون.'
@@ -671,7 +671,7 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
           return;
         }
 
-        setAuthSession(issuedToken, authRes.user);
+        await setAuthSession(issuedToken, authRes.user);
         setIsAuthenticated(true);
         token = issuedToken;
       }
@@ -688,18 +688,14 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
         setPendingPhotoFiles([]);
       }
 
-      // Upload voice memo file if recorded
-      let finalVoiceUrl: string | undefined = base64Audio || undefined;
+      // Upload voice memo file if recorded (never fall back to base64 data URIs)
+      let finalVoiceUrl: string | undefined = undefined;
       if (audioBlob && token) {
-        try {
-          const voiceFile = new File([audioBlob], 'voice-note.webm', {
-            type: audioBlob.type || 'audio/webm',
-          });
-          const uploadedVoice = await uploadFile(voiceFile, 'audio', token);
-          finalVoiceUrl = uploadedVoice.url;
-        } catch {
-          finalVoiceUrl = base64Audio || undefined;
-        }
+        const voiceFile = new File([audioBlob], 'voice-note.webm', {
+          type: audioBlob.type || 'audio/webm',
+        });
+        const uploadedVoice = await uploadFile(voiceFile, 'audio', token);
+        finalVoiceUrl = uploadedVoice.url;
       }
 
       const urgencyMapped = urgency === 'STANDARD' ? 'TODAY' : urgency;

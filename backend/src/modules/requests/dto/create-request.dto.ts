@@ -1,46 +1,32 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsEnum,
+  IsInt,
+  IsISO8601,
   IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
-  ValidateNested,
+  MaxLength,
 } from 'class-validator';
-import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UrgencyLevel } from '@prisma/client';
-
-export class CustomerContactInfoDto {
-  @ApiProperty({ example: 'Mohamed Cherif' })
-  @IsString()
-  @IsNotEmpty()
-  fullName: string;
-
-  @ApiProperty({ example: '+213661234567' })
-  @IsString()
-  @IsNotEmpty()
-  phoneNumber: string;
-
-  @ApiPropertyOptional({ example: 'mohamed@example.com' })
-  @IsOptional()
-  @IsString()
-  email?: string;
-}
 
 export class CreateRequestDto {
   @ApiProperty({ example: 'reparation-climatiseur', description: 'Service slug or UUID' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   serviceSlug: string;
 
   @ApiProperty({ example: 7, description: 'Wilaya code (e.g. 7 for Biskra)' })
-  @IsNumber()
+  @IsInt()
   wilayaCode: number;
 
   @ApiProperty({ example: 1, description: 'Commune ID (e.g. 1 for Biskra Ville, 3 for Chetma)' })
-  @IsNumber()
+  @IsInt()
   communeId: number;
 
   @ApiPropertyOptional({ example: 34.8517, description: 'Latitude centroid or GPS location' })
@@ -48,7 +34,7 @@ export class CreateRequestDto {
   @IsNumber()
   latitude?: number;
 
-  @ApiPropertyOptional({ example: 5.7280, description: 'Longitude centroid or GPS location' })
+  @ApiPropertyOptional({ example: 5.728, description: 'Longitude centroid or GPS location' })
   @IsOptional()
   @IsNumber()
   longitude?: number;
@@ -56,6 +42,7 @@ export class CreateRequestDto {
   @ApiPropertyOptional({ example: 'Cité El Alia, Bâtiment 14' })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   addressNotes?: string;
 
   @ApiPropertyOptional({ enum: UrgencyLevel, default: UrgencyLevel.EMERGENCY })
@@ -65,7 +52,7 @@ export class CreateRequestDto {
 
   @ApiPropertyOptional({ example: '2026-11-10T10:00:00Z' })
   @IsOptional()
-  @IsString()
+  @IsISO8601()
   scheduledFor?: string;
 
   @ApiProperty({
@@ -80,27 +67,21 @@ export class CreateRequestDto {
   intakeResponses: Record<string, any>;
 
   @ApiPropertyOptional({
-    example: 'https://avzkklypexdfmxmovbxp.supabase.co/storage/v1/object/public/eqdili-media/voice-notes/sample.webm',
-    description: '30-second spoken Darija audio memo URL',
+    example: '/uploads/audio/sample.webm',
+    description: '30-second spoken Darija audio memo URL (data URIs rejected)',
   })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   voiceNoteUrl?: string;
 
   @ApiPropertyOptional({
-    example: ['https://example.com/photo1.jpg'],
-    description: 'Breakdown photo URLs',
+    example: ['/uploads/images/photo1.jpg'],
+    description: 'Breakdown photo URLs (max 5)',
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(5)
   @IsString({ each: true })
   photoUrls?: string[];
-
-  @ApiPropertyOptional({
-    description: 'Customer contact info (required if not logged in via Bearer token)',
-  })
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => CustomerContactInfoDto)
-  customerInfo?: CustomerContactInfoDto;
 }

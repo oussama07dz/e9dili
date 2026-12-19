@@ -1,13 +1,14 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import * as path from 'path';
 import * as fs from 'fs';
 import { AppModule } from './app.module';
-import { isOriginAllowed } from './common/utils/env.util';
+import { isOriginAllowed, isProductionRuntime } from './common/utils/env.util';
 
 async function bootstrap() {
+  const logger = new Logger('Bootstrap');
   const isVercel = Boolean(process.env.VERCEL);
   const uploadsDir = path.resolve(process.cwd(), 'uploads');
   if (!isVercel && !fs.existsSync(uploadsDir)) {
@@ -25,10 +26,17 @@ async function bootstrap() {
     credentials: true,
   });
 
-  if (!isVercel && fs.existsSync(uploadsDir)) {
-    app.useStaticAssets(uploadsDir, {
-      prefix: '/uploads/',
-    });
+  // Never serve uploads/documents statically; expose only public media subfolders in local dev.
+  if (!isVercel) {
+    for (const publicSub of ['images', 'audio']) {
+      const subDir = path.join(uploadsDir, publicSub);
+      if (!fs.existsSync(subDir)) {
+        fs.mkdirSync(subDir, { recursive: true });
+      }
+      app.useStaticAssets(subDir, {
+        prefix: `/uploads/${publicSub}/`,
+      });
+    }
   }
 
   app.useGlobalPipes(
@@ -39,21 +47,24 @@ async function bootstrap() {
     }),
   );
 
-  // Swagger OpenAPI Interactive UI
-  const config = new DocumentBuilder()
-    .setTitle('Eqdili (اقضيلي) API')
-    .setDescription('On-Demand Local Services Marketplace API Gateway for Algeria')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  // Swagger OpenAPI Interactive UI (disabled in production unless explicitly enabled)
+  if (!isProductionRuntime() || process.env.ENABLE_SWAGGER === 'true') {
+    const config = new DocumentBuilder()
+      .setTitle('Eqdili (اقضيلي) API')
+      .setDescription('On-Demand Local Services Marketplace API Gateway for Algeria')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = process.env.PORT || 3000;
   await app.listen(port, '0.0.0.0');
-  console.log(`🚀 Eqdili API Gateway running on: http://0.0.0.0:${port}/api/v1 (Local: http://localhost:${port}/api/v1)`);
-  console.log(`📚 Swagger API Docs & Tester: http://localhost:${port}/api/docs`);
-  console.log(`📂 Static Uploads served at: http://localhost:${port}/uploads/`);
+  logger.log(`Eqdili API Gateway running on port ${port} (/api/v1)`);
+  if (!isProductionRuntime() || process.env.ENABLE_SWAGGER === 'true') {
+    logger.log(`Swagger API Docs enabled at /api/docs`);
+  }
 }
 
 bootstrap();
