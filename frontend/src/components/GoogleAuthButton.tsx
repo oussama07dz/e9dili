@@ -39,6 +39,7 @@ export default function GoogleAuthButton({
   const renderedLangRef = useRef<string>('');
   const initializedKeyRef = useRef<string>('');
   const credentialHandlerRef = useRef<(response: { credential?: string }) => void>(() => {});
+  const onErrorRef = useRef<GoogleAuthButtonProps['onError']>(onError);
 
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
@@ -104,19 +105,43 @@ export default function GoogleAuthButton({
     credentialHandlerRef.current = handleCredentialResponse;
   }, [handleCredentialResponse]);
 
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
   // Load Google Identity Services script
   useEffect(() => {
     if (typeof window === 'undefined') return;
+
+    const getLoadErrorMessage = () =>
+      lang === 'ar'
+        ? 'تعذر تحميل خدمة Google Identity Services'
+        : lang === 'fr'
+        ? 'Impossible de charger Google Identity Services'
+        : 'Failed to load Google Identity Services';
 
     const targetSrc = `${GIS_SCRIPT_URL}?hl=${lang}`;
     const existingScript = document.getElementById(GIS_SCRIPT_ID) as HTMLScriptElement | null;
 
     if (existingScript) {
-      if (existingScript.getAttribute('data-lang') === lang && window.google?.accounts?.id) {
-        setScriptLoaded(true);
-        return;
+      const sameLang = existingScript.getAttribute('data-lang') === lang;
+      const failed = existingScript.getAttribute('data-error') === 'true';
+
+      if (sameLang && !failed) {
+        if (window.google?.accounts?.id) {
+          setScriptLoaded(true);
+          return;
+        }
+        const handleLoad = () => setScriptLoaded(true);
+        const handleError = () => onErrorRef.current?.(getLoadErrorMessage());
+        existingScript.addEventListener('load', handleLoad, { once: true });
+        existingScript.addEventListener('error', handleError, { once: true });
+        return () => {
+          existingScript.removeEventListener('load', handleLoad);
+          existingScript.removeEventListener('error', handleError);
+        };
       }
-      // Language changed or script not yet loaded with active locale: replace script
+      // Language changed or previous load failed: replace script
       existingScript.remove();
       setScriptLoaded(false);
     }
@@ -127,19 +152,17 @@ export default function GoogleAuthButton({
     script.src = targetSrc;
     script.async = true;
     script.defer = true;
-    script.onload = () => setScriptLoaded(true);
+    script.onload = () => {
+      script.setAttribute('data-loaded', 'true');
+      setScriptLoaded(true);
+    };
     script.onerror = () => {
-      onError?.(
-        lang === 'ar'
-          ? 'تعذر تحميل خدمة Google Identity Services'
-          : lang === 'fr'
-          ? 'Impossible de charger Google Identity Services'
-          : 'Failed to load Google Identity Services',
-      );
+      script.setAttribute('data-error', 'true');
+      onErrorRef.current?.(getLoadErrorMessage());
     };
 
     document.head.appendChild(script);
-  }, [lang, onError]);
+  }, [lang]);
 
   // Function to render Google button with appropriate measured width
   const renderGoogleButton = useCallback(() => {
@@ -169,6 +192,7 @@ export default function GoogleAuthButton({
           callback: (resp: { credential?: string }) => credentialHandlerRef.current(resp),
           cancel_on_tap_outside: true,
           auto_select: false,
+          use_fedcm_for_button: true,
         });
         initializedKeyRef.current = initKey;
       }

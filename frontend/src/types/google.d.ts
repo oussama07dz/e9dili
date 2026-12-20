@@ -14,6 +14,7 @@ declare global {
             auto_select?: boolean;
             ux_mode?: string;
             context?: string;
+            use_fedcm_for_button?: boolean;
           }) => void;
           renderButton: (
             parent: HTMLElement,
