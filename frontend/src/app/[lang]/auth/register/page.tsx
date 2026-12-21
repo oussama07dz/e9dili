@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { translations, Language, resolveLanguage } from '@/lib/translations';
 import { registerUser, setAuthSession, resolveSafeRoleRedirect } from '@/lib/api';
+import { getErrorMessage } from '@/lib/types';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
 
 function normalizeAlgerianPhone(raw: string): string | undefined {
@@ -118,9 +119,12 @@ function RegisterContent() {
       } else {
         throw new Error(lang === 'ar' ? 'فشل إنشاء الحساب' : 'Registration failed');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(
-        err.message || (lang === 'ar' ? 'حدث خطأ أثناء التسجيل' : 'An error occurred during registration')
+        getErrorMessage(
+          err,
+          lang === 'ar' ? 'حدث خطأ أثناء التسجيل' : 'An error occurred during registration',
+        )
       );
     } finally {
       setLoading(false);
@@ -198,8 +202,10 @@ function RegisterContent() {
                 {t.fullNameLabel}
               </label>
               <div className="relative flex items-center">
-                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
-                  person
+                <span className="absolute start-3.5 flex items-center pointer-events-none text-text-tertiary">
+                  <span className="material-symbols-outlined text-[20px]">
+                    person
+                  </span>
                 </span>
                 <input
                   id="fullName"
@@ -252,9 +258,11 @@ function RegisterContent() {
               <label className="block text-sm font-medium text-text-primary mb-1.5" htmlFor="email">
                 {lang === 'ar' ? 'البريد الإلكتروني' : lang === 'fr' ? 'Adresse e-mail' : 'Email Address'}
               </label>
-              <div className="relative flex items-center">
-                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
-                  mail
+              <div className="relative flex items-center" dir="ltr">
+                <span className="absolute left-3.5 flex items-center pointer-events-none text-text-tertiary">
+                  <span className="material-symbols-outlined text-[20px]">
+                    mail
+                  </span>
                 </span>
                 <input
                   id="email"
@@ -262,7 +270,7 @@ function RegisterContent() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="amine@example.com"
-                  className="w-full min-h-[46px] bg-surface-subtle focus:bg-surface-canvas rounded-lg ps-11 pe-4 py-3 text-sm text-on-surface placeholder:text-text-tertiary border border-transparent focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 outline-none transition-all ltr-override"
+                  className="w-full min-h-[46px] bg-surface-subtle focus:bg-surface-canvas rounded-lg pl-11 pr-4 py-3 text-sm text-on-surface placeholder:text-text-tertiary border border-transparent focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 outline-none transition-all ltr-override"
                 />
               </div>
             </div>
@@ -310,8 +318,10 @@ function RegisterContent() {
                 </span>
               </div>
               <div className="relative flex items-center">
-                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
-                  lock
+                <span className="absolute start-3.5 flex items-center pointer-events-none text-text-tertiary">
+                  <span className="material-symbols-outlined text-[20px]">
+                    lock
+                  </span>
                 </span>
                 <input
                   id="password"
@@ -373,8 +383,10 @@ function RegisterContent() {
                 )}
               </div>
               <div className="relative flex items-center">
-                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
-                  lock_reset
+                <span className="absolute start-3.5 flex items-center pointer-events-none text-text-tertiary">
+                  <span className="material-symbols-outlined text-[20px]">
+                    lock_reset
+                  </span>
                 </span>
                 <input
                   id="confirmPassword"

@@ -1,4 +1,14 @@
-const inflightGetRequests = new Map<string, Promise<any>>();
+import {
+  ApiErrorPayload,
+  AuthUser,
+  CreateServiceRequestPayload,
+  RegisterUserPayload,
+  SubmitQuotePayload,
+  UpdateProProfilePayload,
+  createApiError,
+} from './types';
+
+const inflightGetRequests = new Map<string, Promise<unknown>>();
 
 function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   const existing = inflightGetRequests.get(key);
@@ -10,7 +20,7 @@ function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-export function extractApiErrorMessage(errorData: any, fallback: string): string {
+export function extractApiErrorMessage(errorData: ApiErrorPayload | null | undefined, fallback: string): string {
   const msg = errorData?.message;
   if (Array.isArray(msg)) {
     const joined = msg.filter(Boolean).join(' • ');
@@ -136,7 +146,7 @@ export async function fetchServiceIntake(slug: string) {
   }
 }
 
-export async function createServiceRequest(data: any, token?: string) {
+export async function createServiceRequest(data: CreateServiceRequestPayload, token?: string) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -147,11 +157,12 @@ export async function createServiceRequest(data: any, token?: string) {
     body: JSON.stringify(data),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(errorData.message || 'Failed to create request');
-    err.status = res.status;
-    err.code = errorData.code;
-    throw err;
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(
+      extractApiErrorMessage(errorData, 'Failed to create request'),
+      res.status,
+      errorData.code,
+    );
   }
   return await res.json();
 }
@@ -162,10 +173,8 @@ export async function fetchRequestDetails(id: string, token?: string) {
 
   const res = await fetch(`${getApiBase()}/requests/${id}`, { headers });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(errorData.message || 'Failed to fetch request');
-    err.status = res.status;
-    throw err;
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to fetch request'), res.status);
   }
   return await res.json();
 }
@@ -196,7 +205,7 @@ export async function fetchProLeads(token?: string) {
   }
 }
 
-export async function submitQuote(quoteData: any, token: string) {
+export async function submitQuote(quoteData: SubmitQuotePayload, token: string) {
   const res = await fetch(`${getApiBase()}/quotes`, {
     method: 'POST',
     headers: {
@@ -240,10 +249,8 @@ export async function fetchWallet(token: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(errorData.message || 'Failed to fetch wallet');
-    err.status = res.status;
-    throw err;
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to fetch wallet'), res.status);
   }
   return await res.json();
 }
@@ -334,7 +341,7 @@ export async function fetchProProfile(token: string) {
   }
 }
 
-export async function updateProProfile(data: any, token: string) {
+export async function updateProProfile(data: UpdateProProfilePayload, token: string) {
   const res = await fetch(`${getApiBase()}/pro/profile`, {
     method: 'POST',
     headers: {
@@ -446,10 +453,8 @@ export async function fetchChatRooms(token: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(errorData.message || 'Failed to fetch chat rooms');
-    err.status = res.status;
-    throw err;
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to fetch chat rooms'), res.status);
   }
   return await res.json();
 }
@@ -459,10 +464,8 @@ export async function fetchChatRoomMessages(roomId: string, token: string, limit
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(errorData.message || 'Failed to load chat messages');
-    err.status = res.status;
-    throw err;
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to load chat messages'), res.status);
   }
   return await res.json();
 }
@@ -477,17 +480,15 @@ export async function sendChatMessageRest(roomId: string, content: string, token
     body: JSON.stringify({ content }),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(errorData.message || 'Failed to send message');
-    err.status = res.status;
-    throw err;
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to send message'), res.status);
   }
   return await res.json();
 }
 
 // --- AUTH SESSION & COOKIE MANAGEMENT ---
-// Middleware reads the HttpOnly cookie set by /api/auth/session (never document.cookie from JS).
-export async function setAuthSession(token: string, user: any, silent = false): Promise<void> {
+// Proxy reads the HttpOnly cookie set by /api/auth/session (never document.cookie from JS).
+export async function setAuthSession(token: string, user: AuthUser | null | undefined, silent = false): Promise<void> {
   if (typeof window !== 'undefined') {
     localStorage.setItem('eqdili_token', token);
     localStorage.setItem('eqdili_user', JSON.stringify(user));
@@ -578,16 +579,17 @@ export async function loginUser(credentials: { emailOrPhone?: string; identifier
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    const err: any = new Error(extractApiErrorMessage(errorData, 'Login failed'));
-    err.status = res.status;
-    throw err;
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Login failed'), res.status);
   }
   return await res.json();
 }
 
-export async function registerUser(data: any) {
-  const { role: _ignoredRole, ...customerPayload } = data || {};
+export async function registerUser(data: RegisterUserPayload) {
+  const customerPayload: Omit<RegisterUserPayload, 'role'> & { role?: RegisterUserPayload['role'] } = {
+    ...(data || {}),
+  };
+  delete customerPayload.role;
   const res = await fetch(`${getApiBase()}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -698,10 +700,8 @@ export async function fetchCurrentUser(token: string) {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
-      const errorData = await res.json().catch(() => ({}));
-      const err: any = new Error(extractApiErrorMessage(errorData, 'Failed to fetch user profile'));
-      err.status = res.status;
-      throw err;
+      const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+      throw createApiError(extractApiErrorMessage(errorData, 'Failed to fetch user profile'), res.status);
     }
     return await res.json();
   });

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import {
@@ -21,6 +22,12 @@ import {
   fetchProProfile,
   getFileUrl,
 } from '@/lib/api';
+import {
+  KycStatusInfo,
+  ProProfileSummary,
+  ServiceRequestItem,
+  getErrorMessage,
+} from '@/lib/types';
 import ProShell from '@/components/ProShell';
 
 function ProPortalContent() {
@@ -31,17 +38,17 @@ function ProPortalContent() {
   const t = translations[lang] || translations.ar;
   const notice = searchParams?.get('notice');
 
-  const [leads, setLeads] = useState<any[]>([]);
+  const [leads, setLeads] = useState<ServiceRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [proProfile, setProProfile] = useState<any | null>(null);
-  const [kycInfo, setKycInfo] = useState<any | null>(null);
+  const [proProfile, setProProfile] = useState<ProProfileSummary | null>(null);
+  const [kycInfo, setKycInfo] = useState<KycStatusInfo | null>(null);
 
   // Filter states
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [communeFilter, setCommuneFilter] = useState<string>('all');
 
   // Selected Lead + Quote Form State
-  const [selectedLead, setSelectedLead] = useState<any | null>(null);
+  const [selectedLead, setSelectedLead] = useState<ServiceRequestItem | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [quotePrice, setQuotePrice] = useState<string>('2500');
   const [quoteDuration, setQuoteDuration] = useState<string>(
@@ -75,29 +82,37 @@ function ProPortalContent() {
     }
   };
 
-  const loadLeads = () => {
-    setLoading(true);
+  const fetchLeadsData = useCallback(() => {
     const token = localStorage.getItem('eqdili_token') || undefined;
     fetchProLeads(token)
-      .then((data) => {
+      .then((data: ServiceRequestItem[]) => {
         if (Array.isArray(data)) {
           setLeads(data);
-          if (data.length > 0 && !selectedLead) {
-            setSelectedLead(data[0]);
-            setQuotePrice(String(data[0].estimatedPrice || 2500));
-          }
+          setSelectedLead((prev) => {
+            if (prev) return prev;
+            if (data.length > 0) {
+              setQuotePrice(String(data[0].estimatedPrice || 2500));
+              return data[0];
+            }
+            return null;
+          });
         }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  };
+  }, []);
+
+  const loadLeads = useCallback(() => {
+    setLoading(true);
+    fetchLeadsData();
+  }, [fetchLeadsData]);
 
   useEffect(() => {
     loadProfileAndKyc();
-    loadLeads();
-  }, []);
+    fetchLeadsData();
+  }, [fetchLeadsData]);
 
-  const handleSelectLead = (lead: any, openMobile = false) => {
+  const handleSelectLead = (lead: ServiceRequestItem, openMobile = false) => {
     setSelectedLead(lead);
     setQuoteError(null);
     setQuoteSuccessMsg(null);
@@ -132,14 +147,16 @@ function ProPortalContent() {
       setTimeout(() => {
         setMobileSheetOpen(false);
       }, 1400);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setQuoteError(
-        err.message ||
-          (lang === 'ar'
+        getErrorMessage(
+          err,
+          lang === 'ar'
             ? 'خطأ في إرسال عرض السعر'
             : lang === 'fr'
             ? 'Erreur lors de l’envoi du devis'
-            : 'Error submitting quote')
+            : 'Error submitting quote',
+        )
       );
     } finally {
       setQuoteSubmitting(false);
@@ -205,8 +222,8 @@ function ProPortalContent() {
       setTimeout(() => {
         setKycDialogOpen(false);
       }, 1600);
-    } catch (err: any) {
-      setKycError(err.message || 'Error submitting KYC');
+    } catch (err: unknown) {
+      setKycError(getErrorMessage(err, 'Error submitting KYC'));
     } finally {
       setKycSubmitting(false);
     }
@@ -221,16 +238,16 @@ function ProPortalContent() {
   // Unique categories & communes from leads
   const uniqueCategories = Array.from(
     new Map(
-      leads
-        .filter((l) => l.service?.slug)
-        .map((l) => [l.service.slug, formatServiceName(l.service, lang)])
+      leads.flatMap((l) =>
+        l.service?.slug ? [[l.service.slug, formatServiceName(l.service, lang)] as const] : []
+      )
     ).entries()
   );
   const uniqueCommunes = Array.from(
     new Map(
-      leads
-        .filter((l) => l.commune?.id)
-        .map((l) => [String(l.commune.id), formatCommuneName(l.commune, lang)])
+      leads.flatMap((l) =>
+        l.commune?.id ? [[String(l.commune.id), formatCommuneName(l.commune, lang)] as const] : []
+      )
     ).entries()
   );
 
@@ -294,7 +311,7 @@ function ProPortalContent() {
           <label className="block text-xs font-bold text-primary" htmlFor="quote-price">
             {t.quotePriceLabel}
           </label>
-          <div className="relative flex items-center">
+          <div className="relative flex items-center" dir="ltr">
             <input
               id="quote-price"
               type="number"
@@ -302,9 +319,9 @@ function ProPortalContent() {
               required
               value={quotePrice}
               onChange={(e) => setQuotePrice(e.target.value)}
-              className="w-full min-h-[48px] bg-surface-container-lowest border border-border-strong rounded-xl px-4 pe-14 text-base font-bold text-primary outline-none focus:border-primary-container focus:ring-2 focus:ring-primary-container/15 ltr-override"
+              className="w-full min-h-[48px] bg-surface-container-lowest border border-border-strong rounded-xl pl-4 pr-14 text-base font-bold text-primary outline-none focus:border-primary-container focus:ring-2 focus:ring-primary-container/15 ltr-override"
             />
-            <span className="absolute end-4 text-xs font-bold text-text-secondary pointer-events-none">
+            <span className="absolute right-4 text-xs font-bold text-text-secondary pointer-events-none">
               {lang === 'ar' ? 'دج' : 'DZD'}
             </span>
           </div>
@@ -754,10 +771,13 @@ function ProPortalContent() {
                           {Array.isArray(lead.photoUrls) && lead.photoUrls.length > 0 && (
                             <div className="flex gap-2 overflow-x-auto">
                               {lead.photoUrls.map((url: string, idx: number) => (
-                                <img
+                                <Image
                                   key={idx}
                                   src={getFileUrl(url)}
                                   alt={`lead-${idx}`}
+                                  width={80}
+                                  height={64}
+                                  unoptimized
                                   className="w-20 h-16 rounded-lg object-cover border border-border-subtle shrink-0"
                                 />
                               ))}

@@ -4,13 +4,14 @@ import React, { useState, useRef, useEffect } from 'react';
 import { translations, Language } from '@/lib/translations';
 import { loginUser, registerUser, requestPasswordReset, setAuthSession } from '@/lib/api';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
-import { X, Lock, Phone, Mail, User, CheckCircle, AlertCircle } from 'lucide-react';
+import { AuthUser, RegisterUserPayload, getErrorMessage } from '@/lib/types';
+import { X, Lock, Mail, User, CheckCircle, AlertCircle } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   lang: Language;
-  onSuccess?: (user: any) => void;
+  onSuccess?: (user: AuthUser) => void;
 }
 
 export default function AuthModal({ isOpen, onClose, lang, onSuccess }: AuthModalProps) {
@@ -73,7 +74,7 @@ export default function AuthModal({ isOpen, onClose, lang, onSuccess }: AuthModa
           return;
         }
         const isPhone = /^[0-9+ ]+$/.test(emailOrPhone.trim());
-        const payload: any = {
+        const payload: RegisterUserPayload = {
           fullName: fullName.trim(),
           password,
           role,
@@ -100,8 +101,8 @@ export default function AuthModal({ isOpen, onClose, lang, onSuccess }: AuthModa
           onClose();
         }
       }
-    } catch (err: any) {
-      setError(err.message || 'Operation failed');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Operation failed'));
     } finally {
       setLoading(false);
     }

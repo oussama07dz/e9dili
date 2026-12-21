@@ -22,6 +22,14 @@ import {
   setAuthSession,
   resolveSafeRoleRedirect,
 } from '@/lib/api';
+import {
+  AuthUser,
+  CommuneSummary,
+  ProProfileSummary,
+  ServiceSummary,
+  WilayaSummary,
+  getErrorMessage,
+} from '@/lib/types';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
 import RoleGuard from '@/components/RoleGuard';
 
@@ -47,9 +55,9 @@ function ProRegisterContent() {
   const [accountType, setAccountType] = useState<'individual' | 'company'>('individual');
 
   // Dynamic geographic & service data from DB
-  const [wilayas, setWilayas] = useState<any[]>([]);
-  const [communes, setCommunes] = useState<any[]>([]);
-  const [servicesList, setServicesList] = useState<any[]>([]);
+  const [wilayas, setWilayas] = useState<WilayaSummary[]>([]);
+  const [communes, setCommunes] = useState<CommuneSummary[]>([]);
+  const [servicesList, setServicesList] = useState<ServiceSummary[]>([]);
 
   const [selectedWilaya, setSelectedWilaya] = useState<number | ''>('');
   const [selectedCommune, setSelectedCommune] = useState<number | ''>('');
@@ -84,17 +92,21 @@ function ProRegisterContent() {
   useEffect(() => {
     const savedToken = localStorage.getItem('eqdili_token');
     const savedUserStr = localStorage.getItem('eqdili_user');
-    if (savedToken && savedUserStr) {
-      try {
-        const savedUser = JSON.parse(savedUserStr);
-        if (savedUser.role === 'ADMIN') {
-          router.replace(`/${lang}/admin?notice=unauthorized`);
-          return;
-        }
-        if (savedUser.role === 'PRO' && savedUser.proProfile?.communeId) {
-          router.push(`/${lang}/pro`);
-          return;
-        }
+    if (!savedToken || !savedUserStr) return;
+
+    let cancelled = false;
+    try {
+      const savedUser = JSON.parse(savedUserStr) as AuthUser;
+      if (savedUser.role === 'ADMIN') {
+        router.replace(`/${lang}/admin?notice=unauthorized`);
+        return;
+      }
+      if (savedUser.role === 'PRO' && savedUser.proProfile?.communeId) {
+        router.push(`/${lang}/pro`);
+        return;
+      }
+      queueMicrotask(() => {
+        if (cancelled) return;
         if (savedUser.fullName) {
           setIndName(savedUser.fullName);
           setCompRepName(savedUser.fullName);
@@ -109,19 +121,22 @@ function ProRegisterContent() {
           setCompPhone(clean);
         }
         setIsGoogleAuthed(true);
-      } catch {
-        // ignore
-      }
+      });
+    } catch {
+      // ignore
     }
+    return () => {
+      cancelled = true;
+    };
   }, [lang, router]);
 
   useEffect(() => {
-    let loadedWilayas: any[] = [];
-    let activeWilayaObj: any = null;
+    let loadedWilayas: WilayaSummary[] = [];
+    let activeWilayaObj: WilayaSummary | null = null;
     Promise.all([fetchWilayas(true), fetchServices()])
-      .then(([wList, sList]) => {
+      .then(([wList, sList]: [WilayaSummary[], ServiceSummary[]]) => {
         if (Array.isArray(wList) && wList.length > 0) {
-          loadedWilayas = wList.filter((w: any) => w.isActive !== false);
+          loadedWilayas = wList.filter((w) => w.isActive !== false);
           setWilayas(loadedWilayas);
           activeWilayaObj = loadedWilayas[0] || null;
         }
@@ -129,23 +144,23 @@ function ProRegisterContent() {
         setSelectedWilaya(initCode);
         if (Array.isArray(sList) && sList.length > 0) {
           setServicesList(sList);
-          setSelectedServiceSlug(sList[0].slug);
+          setSelectedServiceSlug(sList[0].slug || '');
         }
         return initCode ? fetchCommunes(Number(initCode)) : [];
       })
-      .then((cList) => {
+      .then((cList: CommuneSummary[]) => {
         const activeCommunes = Array.isArray(cList)
-          ? cList.filter((commune: any) => commune.isActive !== false)
+          ? cList.filter((commune) => commune.isActive !== false)
           : [];
         if (activeCommunes.length > 0) {
           setCommunes(activeCommunes);
           const capital = activeWilayaObj
             ? activeCommunes.find(
-                (c: any) =>
-                  c.nameFr?.toLowerCase() === activeWilayaObj.nameFr?.toLowerCase() ||
-                  c.nameAr === activeWilayaObj.nameAr
+                (c) =>
+                  c.nameFr?.toLowerCase() === activeWilayaObj?.nameFr?.toLowerCase() ||
+                  c.nameAr === activeWilayaObj?.nameAr
               )
-            : loadedWilayas[0];
+            : undefined;
           setSelectedCommune((capital || activeCommunes[0]).id);
         } else {
           setCommunes([]);
@@ -161,7 +176,7 @@ function ProRegisterContent() {
             : 'Could not load available wilayas and services. Please try again.'
         );
       });
-  }, []);
+  }, [lang]);
 
   const handleWilayaChange = async (code: number | '') => {
     setSelectedWilaya(code);
@@ -171,16 +186,16 @@ function ProRegisterContent() {
       return;
     }
     try {
-      const cList = await fetchCommunes(code);
+      const cList = (await fetchCommunes(code)) as CommuneSummary[];
       const activeCommunes = Array.isArray(cList)
-        ? cList.filter((commune: any) => commune.isActive !== false)
+        ? cList.filter((commune) => commune.isActive !== false)
         : [];
       if (activeCommunes.length > 0) {
         setCommunes(activeCommunes);
         const wObj = wilayas.find((w) => Number(w.code) === Number(code));
         const capital = wObj
           ? activeCommunes.find(
-              (c: any) =>
+              (c) =>
                 c.nameFr?.toLowerCase() === wObj.nameFr?.toLowerCase() ||
                 c.nameAr === wObj.nameAr
             )
@@ -303,7 +318,7 @@ function ProRegisterContent() {
           }`
         : formatServiceName(serviceObj || { slug: selectedServiceSlug }, lang);
 
-      let updatedProfile: any = null;
+      let updatedProfile: ProProfileSummary | null = null;
 
       if (!isGoogleAuthed && !token) {
         // Atomic single-transaction Pro registration (User + ProProfile + welcome bonus + services)
@@ -373,14 +388,16 @@ function ProRegisterContent() {
       });
 
       router.push(redirectUrl);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(
-        err.message ||
-          (lang === 'ar'
+        getErrorMessage(
+          err,
+          lang === 'ar'
             ? 'حدث خطأ أثناء التسجيل'
             : lang === 'fr'
             ? 'Erreur lors de l’inscription'
-            : 'Registration error')
+            : 'Registration error',
+        )
       );
     } finally {
       setLoading(false);
@@ -590,8 +607,10 @@ function ProRegisterContent() {
                     <span className="text-error">*</span>
                   </label>
                   <div className="relative">
-                    <span className="material-symbols-outlined absolute start-3.5 top-1/2 -translate-y-1/2 text-text-tertiary text-[20px]">
-                      apartment
+                    <span className="absolute start-3.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-text-tertiary">
+                      <span className="material-symbols-outlined text-[20px]">
+                        apartment
+                      </span>
                     </span>
                     <input
                       type="text"
@@ -611,16 +630,18 @@ function ProRegisterContent() {
                       ? 'E-mail professionnel'
                       : 'Business Email'}
                   </label>
-                  <div className="relative">
-                    <span className="material-symbols-outlined absolute start-3.5 top-1/2 -translate-y-1/2 text-text-tertiary text-[20px]">
-                      mail
+                  <div className="relative" dir="ltr">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-text-tertiary">
+                      <span className="material-symbols-outlined text-[20px]">
+                        mail
+                      </span>
                     </span>
                     <input
                       type="email"
                       value={compEmail}
                       onChange={(e) => setCompEmail(e.target.value)}
                       placeholder="contact@company.dz"
-                      className="w-full min-h-[46px] bg-surface-subtle focus:bg-surface-canvas border border-transparent focus:border-primary-container rounded-lg ps-10 pe-4 py-2.5 text-sm outline-none ltr-override"
+                      className="w-full min-h-[46px] bg-surface-subtle focus:bg-surface-canvas border border-transparent focus:border-primary-container rounded-lg pl-10 pr-4 py-2.5 text-sm outline-none ltr-override"
                     />
                   </div>
                 </div>
@@ -632,8 +653,10 @@ function ProRegisterContent() {
                     {t.fullNameLabel} <span className="text-error">*</span>
                   </label>
                   <div className="relative">
-                    <span className="material-symbols-outlined absolute start-3.5 top-1/2 -translate-y-1/2 text-text-tertiary text-[20px]">
-                      badge
+                    <span className="absolute start-3.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-text-tertiary">
+                      <span className="material-symbols-outlined text-[20px]">
+                        badge
+                      </span>
                     </span>
                     <input
                       type="text"
@@ -653,16 +676,18 @@ function ProRegisterContent() {
                       ? 'Adresse e-mail'
                       : 'Email Address'}
                   </label>
-                  <div className="relative">
-                    <span className="material-symbols-outlined absolute start-3.5 top-1/2 -translate-y-1/2 text-text-tertiary text-[20px]">
-                      mail
+                  <div className="relative" dir="ltr">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-text-tertiary">
+                      <span className="material-symbols-outlined text-[20px]">
+                        mail
+                      </span>
                     </span>
                     <input
                       type="email"
                       value={indEmail}
                       onChange={(e) => setIndEmail(e.target.value)}
                       placeholder="karim.pro@example.com"
-                      className="w-full min-h-[46px] bg-surface-subtle focus:bg-surface-canvas border border-transparent focus:border-primary-container rounded-lg ps-10 pe-4 py-2.5 text-sm outline-none ltr-override"
+                      className="w-full min-h-[46px] bg-surface-subtle focus:bg-surface-canvas border border-transparent focus:border-primary-container rounded-lg pl-10 pr-4 py-2.5 text-sm outline-none ltr-override"
                     />
                   </div>
                 </div>
@@ -714,7 +739,7 @@ function ProRegisterContent() {
                     {lang === 'ar' ? 'اختر التخصص' : lang === 'fr' ? 'Choisir une spécialité' : 'Choose a specialty'}
                   </option>
                   {servicesList.map((s) => (
-                    <option key={s.slug} value={s.slug}>
+                    <option key={s.slug || s.id} value={s.slug || ''}>
                       {formatServiceName(s, lang)}
                     </option>
                   ))}

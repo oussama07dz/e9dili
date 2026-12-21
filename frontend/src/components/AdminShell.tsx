@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Language, translations } from '@/lib/translations';
 import { clearAuthSession } from '@/lib/api';
+import { useStoredUser } from '@/hooks/useStoredUser';
 import { EqdiliMark } from './EqdiliMark';
 
 interface AdminShellProps {
@@ -27,16 +28,7 @@ export default function AdminShell({
   const pathname = usePathname();
   const router = useRouter();
   const t = translations[lang] || translations.ar;
-  const [adminUser, setAdminUser] = useState<any>(null);
-
-  useEffect(() => {
-    try {
-      const u = localStorage.getItem('eqdili_user');
-      if (u) setAdminUser(JSON.parse(u));
-    } catch {
-      // ignore
-    }
-  }, []);
+  const adminUser = useStoredUser(false);
 
   const switchLanguage = (nextLang: Language) => {
     if (nextLang === lang) return;

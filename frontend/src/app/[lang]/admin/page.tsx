@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import {
   translations,
@@ -20,6 +21,13 @@ import {
   getFileUrl,
   clearAuthSession,
 } from '@/lib/api';
+import {
+  AdminStats,
+  ProProfileSummary,
+  WalletTransaction,
+  WilayaSummary,
+  getErrorMessage,
+} from '@/lib/types';
 import AdminShell from '@/components/AdminShell';
 
 interface AuditEntry {
@@ -36,14 +44,14 @@ function AdminDashboardContent() {
   const t = translations[lang] || translations.ar;
 
   const [activeTab, setActiveTab] = useState<'kyc' | 'slips' | 'wilayas'>('kyc');
-  const [stats, setStats] = useState<any | null>(null);
+  const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Data
-  const [pendingKyc, setPendingKyc] = useState<any[]>([]);
-  const [slips, setSlips] = useState<any[]>([]);
-  const [wilayas, setWilayas] = useState<any[]>([]);
+  const [pendingKyc, setPendingKyc] = useState<ProProfileSummary[]>([]);
+  const [slips, setSlips] = useState<WalletTransaction[]>([]);
+  const [wilayas, setWilayas] = useState<WilayaSummary[]>([]);
   const [wilayaSearch, setWilayaSearch] = useState('');
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
 
@@ -51,7 +59,7 @@ function AdminDashboardContent() {
   const [modalState, setModalState] = useState<{
     open: boolean;
     type: 'inspect' | 'approve_kyc' | 'reject_kyc' | 'toggle_wilaya' | 'inspect_slip' | null;
-    target?: any;
+    target?: (ProProfileSummary & Partial<WilayaSummary>) | null;
   }>({ open: false, type: null });
   const [reasonInput, setReasonInput] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
@@ -64,16 +72,15 @@ function AdminDashboardContent() {
     setAuditLogs((prev) => [{ id: String(Date.now()), text, time }, ...prev].slice(0, 6));
   };
 
-  const loadAllData = () => {
+  const fetchAndApplyData = useCallback(() => {
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
-      setError(lang === 'ar' ? 'يرجى تسجيل الدخول بحساب مسؤول (ADMIN)' : 'Admin login required');
-      setLoading(false);
+      queueMicrotask(() => {
+        setError(lang === 'ar' ? 'يرجى تسجيل الدخول بحساب مسؤول (ADMIN)' : 'Admin login required');
+        setLoading(false);
+      });
       return;
     }
-
-    setLoading(true);
-    setError(null);
 
     Promise.all([
       fetchAdminStats(token),
@@ -82,13 +89,13 @@ function AdminDashboardContent() {
       fetchAdminWilayas(token),
     ])
       .then(([statsData, kycData, slipsData, wilayasData]) => {
-        if (statsData) setStats(statsData);
-        if (Array.isArray(kycData)) setPendingKyc(kycData);
-        if (Array.isArray(slipsData)) setSlips(slipsData);
-        if (Array.isArray(wilayasData)) setWilayas(wilayasData);
+        if (statsData) setStats(statsData as AdminStats);
+        if (Array.isArray(kycData)) setPendingKyc(kycData as ProProfileSummary[]);
+        if (Array.isArray(slipsData)) setSlips(slipsData as WalletTransaction[]);
+        if (Array.isArray(wilayasData)) setWilayas(wilayasData as WilayaSummary[]);
       })
-      .catch((err: any) => {
-        const msg = String(err?.message || '');
+      .catch((err: unknown) => {
+        const msg = getErrorMessage(err, '');
         if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('forbidden')) {
           clearAuthSession();
           router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/admin`)}&notice=admin_only`);
@@ -97,11 +104,20 @@ function AdminDashboardContent() {
         setError(msg || 'Failed to load admin data');
       })
       .finally(() => setLoading(false));
-  };
+  }, [lang, router]);
+
+  const loadAllData = useCallback(() => {
+    const token = localStorage.getItem('eqdili_token');
+    if (token) {
+      setLoading(true);
+      setError(null);
+    }
+    fetchAndApplyData();
+  }, [fetchAndApplyData]);
 
   useEffect(() => {
-    loadAllData();
-  }, []);
+    fetchAndApplyData();
+  }, [fetchAndApplyData]);
 
   const handleConfirmModal = async () => {
     const token = localStorage.getItem('eqdili_token');
@@ -113,7 +129,7 @@ function AdminDashboardContent() {
     setActionLoading(true);
     try {
       if (modalState.type === 'approve_kyc') {
-        await reviewKyc(modalState.target.proId || modalState.target.id, { status: 'APPROVED' }, token);
+        await reviewKyc(String(modalState.target.proId || modalState.target.id || ''), { status: 'APPROVED' }, token);
         pushAudit(
           lang === 'ar'
             ? `قبول توثيق الحرفي: ${modalState.target.businessName || modalState.target.user?.fullName || ''}`
@@ -121,7 +137,7 @@ function AdminDashboardContent() {
         );
       } else if (modalState.type === 'reject_kyc') {
         await reviewKyc(
-          modalState.target.proId || modalState.target.id,
+          String(modalState.target.proId || modalState.target.id || ''),
           { status: 'REJECTED', rejectionReason: reasonInput.trim() || undefined },
           token
         );
@@ -130,7 +146,7 @@ function AdminDashboardContent() {
             ? `رفض توثيق الحرفي: ${modalState.target.businessName || modalState.target.user?.fullName || ''}`
             : `Rejected KYC: ${modalState.target.businessName || ''}`
         );
-      } else if (modalState.type === 'toggle_wilaya') {
+      } else if (modalState.type === 'toggle_wilaya' && modalState.target.code !== undefined) {
         await toggleWilaya(modalState.target.code, token);
         pushAudit(
           lang === 'ar'
@@ -141,8 +157,8 @@ function AdminDashboardContent() {
       setModalState({ open: false, type: null });
       setReasonInput('');
       loadAllData();
-    } catch (err: any) {
-      alert(err.message || 'Action failed');
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, 'Action failed'));
     } finally {
       setActionLoading(false);
     }
@@ -160,8 +176,8 @@ function AdminDashboardContent() {
           : `${action} slip #${txId.slice(0, 6)}`
       );
       loadAllData();
-    } catch (err: any) {
-      alert(err.message || 'Slip review failed');
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, 'Slip review failed'));
     } finally {
       setActionLoading(false);
     }
@@ -338,10 +354,13 @@ function AdminDashboardContent() {
                           <div className="flex items-center gap-2 shrink-0">
                             <div className="relative w-20 h-14 rounded-lg overflow-hidden border border-border-subtle bg-surface-subtle">
                               {(item.kycIdCardFrontUrl || item.idCardFrontUrl) && (
-                                <img
+                                <Image
                                   src={getFileUrl(item.kycIdCardFrontUrl || item.idCardFrontUrl)}
                                   alt="ID Front"
-                                  className="w-full h-full object-cover blur-[2px]"
+                                  fill
+                                  sizes="80px"
+                                  unoptimized
+                                  className="object-cover blur-[2px]"
                                 />
                               )}
                               <span className="absolute inset-0 bg-forest-dark/45 flex items-center justify-center text-on-primary text-[11px] font-semibold">
@@ -350,10 +369,13 @@ function AdminDashboardContent() {
                             </div>
                             <div className="relative w-20 h-14 rounded-lg overflow-hidden border border-border-subtle bg-surface-subtle">
                               {(item.kycIdCardBackUrl || item.idCardBackUrl) && (
-                                <img
+                                <Image
                                   src={getFileUrl(item.kycIdCardBackUrl || item.idCardBackUrl)}
                                   alt="ID Back"
-                                  className="w-full h-full object-cover blur-[2px]"
+                                  fill
+                                  sizes="80px"
+                                  unoptimized
+                                  className="object-cover blur-[2px]"
                                 />
                               )}
                               <span className="absolute inset-0 bg-forest-dark/45 flex items-center justify-center text-on-primary text-[11px] font-semibold">
@@ -543,8 +565,10 @@ function AdminDashboardContent() {
           </div>
 
           <div className="relative">
-            <span className="material-symbols-outlined text-[20px] text-text-secondary absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none">
-              search
+            <span className="absolute start-3 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-text-secondary">
+              <span className="material-symbols-outlined text-[20px]">
+                search
+              </span>
             </span>
             <input
               type="search"
@@ -681,9 +705,12 @@ function AdminDashboardContent() {
                     {lang === 'ar' ? 'الوجه الأمامي' : 'Recto'}
                   </span>
                   {(modalState.target.kycIdCardFrontUrl || modalState.target.idCardFrontUrl) && (
-                    <img
+                    <Image
                       src={getFileUrl(modalState.target.kycIdCardFrontUrl || modalState.target.idCardFrontUrl)}
                       alt="Front ID"
+                      width={400}
+                      height={144}
+                      unoptimized
                       className="w-full h-36 object-cover rounded"
                     />
                   )}
@@ -693,9 +720,12 @@ function AdminDashboardContent() {
                     {lang === 'ar' ? 'الوجه الخلفي' : 'Verso'}
                   </span>
                   {(modalState.target.kycIdCardBackUrl || modalState.target.idCardBackUrl) && (
-                    <img
+                    <Image
                       src={getFileUrl(modalState.target.kycIdCardBackUrl || modalState.target.idCardBackUrl)}
                       alt="Back ID"
+                      width={400}
+                      height={144}
+                      unoptimized
                       className="w-full h-36 object-cover rounded"
                     />
                   )}

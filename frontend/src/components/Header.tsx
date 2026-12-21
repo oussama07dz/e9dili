@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { translations, Language, formatWilayaName } from '@/lib/translations';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
+import { useStoredUser } from '@/hooks/useStoredUser';
 import { getFileUrl, clearAuthSession, fetchWilayas } from '@/lib/api';
 import { EqdiliMark } from './EqdiliMark';
 import AuthModal from './AuthModal';
@@ -29,33 +31,19 @@ export default function Header({ lang }: { lang: Language }) {
   const { isInstallable, triggerInstall } = usePwaInstall();
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const currentUser = useStoredUser(true);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
+    setUserMenuOpen(false);
+  }
   const [activeWilayaLabel, setActiveWilayaLabel] = useState<string>(
     lang === 'ar' ? 'الجزائر' : lang === 'fr' ? 'Algérie' : 'Algeria'
   );
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const syncUser = () => {
-    if (typeof window === 'undefined') return;
-    const savedToken = localStorage.getItem('eqdili_token');
-    const savedUser = localStorage.getItem('eqdili_user');
-    if (savedToken && savedUser) {
-      try {
-        setCurrentUser(JSON.parse(savedUser));
-      } catch {
-        setCurrentUser(null);
-      }
-    } else {
-      setCurrentUser(null);
-    }
-  };
-
   useEffect(() => {
-    syncUser();
-    window.addEventListener('auth-change', syncUser);
-    window.addEventListener('storage', syncUser);
-
     fetchWilayas(true).then((wList) => {
       if (!Array.isArray(wList) || wList.length === 0) return;
       if (wList.length === 1) {
@@ -79,15 +67,9 @@ export default function Header({ lang }: { lang: Language }) {
     document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
-      window.removeEventListener('auth-change', syncUser);
-      window.removeEventListener('storage', syncUser);
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [lang]);
-
-  useEffect(() => {
-    setUserMenuOpen(false);
-  }, [pathname]);
 
   // Pro and Admin routes use their own unified authenticated shell (ProShell / AdminShell)
   const segments = (pathname || '').split('/').filter(Boolean);
@@ -118,7 +100,6 @@ export default function Header({ lang }: { lang: Language }) {
 
   const handleLogout = async () => {
     await clearAuthSession();
-    setCurrentUser(null);
     setUserMenuOpen(false);
     router.push(`/${lang}`);
   };
@@ -326,9 +307,12 @@ export default function Header({ lang }: { lang: Language }) {
                   className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-sandLight hover:bg-surface-container border border-sandBorder transition-all cursor-pointer min-h-[44px]"
                 >
                   {currentUser.avatarUrl ? (
-                    <img
+                    <Image
                       src={getFileUrl(currentUser.avatarUrl)}
-                      alt={currentUser.fullName}
+                      alt={currentUser.fullName || 'User'}
+                      width={28}
+                      height={28}
+                      unoptimized
                       className="w-7 h-7 rounded-full object-cover border border-border-strong"
                     />
                   ) : (
@@ -356,9 +340,12 @@ export default function Header({ lang }: { lang: Language }) {
                     <div className="px-4 py-3 border-b border-sandBorder">
                       <div className="flex items-center gap-3">
                         {currentUser.avatarUrl ? (
-                          <img
+                          <Image
                             src={getFileUrl(currentUser.avatarUrl)}
-                            alt={currentUser.fullName}
+                            alt={currentUser.fullName || 'User'}
+                            width={40}
+                            height={40}
+                            unoptimized
                             className="w-10 h-10 rounded-full object-cover border border-border-strong"
                           />
                         ) : (
@@ -478,8 +465,7 @@ export default function Header({ lang }: { lang: Language }) {
           isOpen={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
           lang={lang}
-          onSuccess={(u) => {
-            setCurrentUser(u);
+          onSuccess={() => {
             window.dispatchEvent(new Event('auth-change'));
           }}
         />

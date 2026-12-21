@@ -700,7 +700,10 @@ export const translations = {
 };
 
 // Helper formatters
-export function formatServiceName(service: any, lang: Language): string {
+export function formatServiceName(
+  service: { slug?: string; nameAr?: string; nameFr?: string } | null | undefined,
+  lang: Language,
+): string {
   if (!service) return '';
   if (lang === 'ar') return service.nameAr || service.nameFr || '';
   if (lang === 'fr') return service.nameFr || service.nameAr || '';
@@ -713,7 +716,10 @@ export function formatServiceName(service: any, lang: Language): string {
   return service.nameFr || service.nameAr || '';
 }
 
-export function formatCategoryName(category: any, lang: Language): string {
+export function formatCategoryName(
+  category: { slug?: string; nameAr?: string; nameFr?: string } | null | undefined,
+  lang: Language,
+): string {
   if (!category) return '';
   if (lang === 'ar') return category.nameAr || category.nameFr || '';
   if (lang === 'fr') return category.nameFr || category.nameAr || '';
@@ -725,13 +731,19 @@ export function formatCategoryName(category: any, lang: Language): string {
   return category.nameFr || category.nameAr || '';
 }
 
-export function formatCommuneName(commune: any, lang: Language): string {
+export function formatCommuneName(
+  commune: { nameAr?: string; nameFr?: string } | null | undefined,
+  lang: Language,
+): string {
   if (!commune) return '';
   if (lang === 'ar') return commune.nameAr || commune.nameFr || '';
   return commune.nameFr || commune.nameAr || '';
 }
 
-export function formatWilayaName(wilaya: any, lang: Language): string {
+export function formatWilayaName(
+  wilaya: { code?: number | string; nameAr?: string; nameFr?: string } | null | undefined,
+  lang: Language,
+): string {
   if (!wilaya) return lang === 'ar' ? 'الجزائر' : lang === 'fr' ? 'Algérie' : 'Algeria';
   if (lang === 'ar') return wilaya.nameAr || wilaya.nameFr || '';
   if (lang === 'en') {
@@ -741,7 +753,7 @@ export function formatWilayaName(wilaya: any, lang: Language): string {
   return wilaya.nameFr || wilaya.nameAr || '';
 }
 
-export function formatStatus(status: string, lang: Language): string {
+export function formatStatus(status: string | null | undefined, lang: Language): string {
   const t = translations[lang] || translations.ar;
   switch (status) {
     case 'OPEN':
@@ -756,11 +768,11 @@ export function formatStatus(status: string, lang: Language): string {
     case 'CANCELLED':
       return t.statusCancelled;
     default:
-      return status;
+      return status || '';
   }
 }
 
-export function formatUrgency(urgency: string, lang: Language): string {
+export function formatUrgency(urgency: string | null | undefined, lang: Language): string {
   const t = translations[lang] || translations.ar;
   switch (urgency) {
     case 'EMERGENCY':
@@ -778,10 +790,14 @@ export function formatUrgency(urgency: string, lang: Language): string {
 /**
  * Localizes dynamic intake question title across Arabic, French, and English.
  */
-export function formatQuestionTitle(prop: any, key: string, lang: Language): string {
+export function formatQuestionTitle(
+  prop: { title?: string; title_ar?: string; title_fr?: string; title_en?: string } | null | undefined,
+  key: string,
+  lang: Language,
+): string {
   if (lang === 'ar' && prop?.title_ar) return prop.title_ar;
   if (lang === 'en' && prop?.title_en) return prop.title_en;
-  if (lang === 'fr' && (prop?.title_fr || prop?.title)) return prop.title_fr || prop.title;
+  if (lang === 'fr' && (prop?.title_fr || prop?.title)) return prop?.title_fr || prop?.title || '';
 
   const keyLower = (key || '').toLowerCase();
   const QUESTION_TITLES: Record<string, Record<Language, string>> = {
@@ -854,7 +870,7 @@ export function formatQuestionTitle(prop: any, key: string, lang: Language): str
 /**
  * Localizes intake questionnaire option values into natural copy in Arabic, French, or English.
  */
-export function formatQuestionOption(key: string, optionVal: any, lang: Language): string {
+export function formatQuestionOption(key: string, optionVal: unknown, lang: Language): string {
   if (optionVal === null || optionVal === undefined) return '';
 
   if (typeof optionVal === 'boolean' || optionVal === 'true' || optionVal === 'false') {

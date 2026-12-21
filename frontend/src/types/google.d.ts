@@ -45,8 +45,15 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
-            callback: (response: any) => void;
-            error_callback?: (error: any) => void;
+            callback: (response: {
+              access_token?: string;
+              error?: string;
+              error_description?: string;
+              expires_in?: number;
+              scope?: string;
+              token_type?: string;
+            }) => void;
+            error_callback?: (error: { type?: string; message?: string }) => void;
           }) => {
             requestAccessToken: () => void;
           };

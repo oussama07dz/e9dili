@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { translations, Language, resolveLanguage, formatStatus } from '@/lib/translations';
 import {
@@ -13,6 +13,13 @@ import {
   getFileUrl,
   clearAuthSession,
 } from '@/lib/api';
+import {
+  BillingPack,
+  WalletData,
+  WalletTransaction,
+  getErrorMessage,
+  getErrorStatus,
+} from '@/lib/types';
 import ProShell from '@/components/ProShell';
 
 function ProWalletContent() {
@@ -31,10 +38,10 @@ function ProWalletContent() {
     ? `${configuredRip.slice(0, 8)} ${configuredRip.slice(8, 18)} ${configuredRip.slice(18)}`
     : '';
 
-  const [packs, setPacks] = useState<any[]>([]);
+  const [packs, setPacks] = useState<BillingPack[]>([]);
   const [selectedPackId, setSelectedPackId] = useState<string>('standard_120');
   const [paymentMethod, setPaymentMethod] = useState<'edahabia' | 'cib'>('edahabia');
-  const [walletData, setWalletData] = useState<any | null>(null);
+  const [walletData, setWalletData] = useState<WalletData | null>(null);
   const [loadingWallet, setLoadingWallet] = useState(true);
 
   const [baridiAmount, setBaridiAmount] = useState<number>(1500);
@@ -50,14 +57,13 @@ function ProWalletContent() {
   const [sandboxConfirmed, setSandboxConfirmed] = useState(false);
   const [copiedRip, setCopiedRip] = useState(false);
 
-  const loadWallet = () => {
+  const fetchWalletData = useCallback(() => {
     const token = localStorage.getItem('eqdili_token');
     if (token) {
-      setLoadingWallet(true);
       fetchWallet(token)
-        .then((data) => setWalletData(data))
-        .catch((err: any) => {
-          if (err?.status === 401) {
+        .then((data: WalletData) => setWalletData(data))
+        .catch((err: unknown) => {
+          if (getErrorStatus(err) === 401) {
             clearAuthSession();
             router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/pro/wallet`)}`);
           } else {
@@ -66,19 +72,27 @@ function ProWalletContent() {
         })
         .finally(() => setLoadingWallet(false));
     } else {
-      setLoadingWallet(false);
+      queueMicrotask(() => setLoadingWallet(false));
     }
-  };
+  }, [lang, router]);
+
+  const loadWallet = useCallback(() => {
+    const token = localStorage.getItem('eqdili_token');
+    if (token) {
+      setLoadingWallet(true);
+    }
+    fetchWalletData();
+  }, [fetchWalletData]);
 
   useEffect(() => {
-    loadWallet();
-    fetchBillingPacks().then((data) => {
+    fetchWalletData();
+    fetchBillingPacks().then((data: BillingPack[]) => {
       if (Array.isArray(data) && data.length > 0) {
         setPacks(data);
         setSelectedPackId(data[1]?.id || data[0].id);
         setBaridiAmount(data[1]?.priceDzd || data[0].priceDzd || 1500);
       } else {
-        const defaults = [
+        const defaults: BillingPack[] = [
           { id: 'starter_50', credits: 50, priceDzd: 750 },
           { id: 'standard_120', credits: 120, priceDzd: 1500, recommended: true },
           { id: 'master_300', credits: 300, priceDzd: 3000 },
@@ -87,7 +101,7 @@ function ProWalletContent() {
         setSelectedPackId('standard_120');
       }
     });
-  }, [lang]);
+  }, [fetchWalletData]);
 
   const selectedPack = packs.find((p) => p.id === selectedPackId) || packs[0];
 
@@ -150,8 +164,8 @@ function ProWalletContent() {
       setBaridiTxRef('');
       setBaridiFile(null);
       loadWallet();
-    } catch (err: any) {
-      setSlipError(err.message || (lang === 'ar' ? 'خطأ في إرسال الوصل' : lang === 'fr' ? 'Erreur lors de l’envoi du reçu' : 'Error submitting slip'));
+    } catch (err: unknown) {
+      setSlipError(getErrorMessage(err, lang === 'ar' ? 'خطأ في إرسال الوصل' : lang === 'fr' ? 'Erreur lors de l’envoi du reçu' : 'Error submitting slip'));
     } finally {
       setSubmittingSlip(false);
     }
@@ -180,14 +194,16 @@ function ProWalletContent() {
             : 'No checkout URL received from gateway'
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setChargilyError(
-        err.message ||
-          (lang === 'ar'
+        getErrorMessage(
+          err,
+          lang === 'ar'
             ? 'تعذر تهيئة الدفع عبر Chargily'
             : lang === 'fr'
             ? 'Erreur lors de l’initialisation Chargily'
-            : 'Chargily checkout error')
+            : 'Chargily checkout error',
+        )
       );
     } finally {
       setChargilyLoading(false);
@@ -201,7 +217,7 @@ function ProWalletContent() {
     setTimeout(() => setCopiedRip(false), 2000);
   };
 
-  const formatTxLabel = (tx: any) => {
+  const formatTxLabel = (tx: WalletTransaction) => {
     if (tx.type === 'LEAD_FEE') {
       return lang === 'ar' ? 'رسوم تقديم عرض سعر' : lang === 'fr' ? 'Frais d’envoi de devis' : 'Quote Lead Fee';
     }
@@ -281,8 +297,8 @@ function ProWalletContent() {
                       await confirmSandboxCheckout(checkoutIdParam, token);
                       setSandboxConfirmed(true);
                       loadWallet();
-                    } catch (err: any) {
-                      setChargilyError(err.message || 'Sandbox confirmation failed');
+                    } catch (err: unknown) {
+                      setChargilyError(getErrorMessage(err, 'Sandbox confirmation failed'));
                     } finally {
                       setSandboxConfirming(false);
                     }
@@ -779,7 +795,7 @@ function ProWalletContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle text-sm">
-                    {transactions.map((tx: any) => {
+                    {transactions.map((tx) => {
                       const delta = Number(tx.creditsDelta ?? tx.amountCredits ?? 0);
                       const isPositive = delta > 0;
                       const isPending = tx.status === 'PENDING';

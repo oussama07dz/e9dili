@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { Language, resolveLanguage, isRtlLang } from '@/lib/translations';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
+import HtmlLangSync from '@/components/HtmlLangSync';
 
 const SUPPORTED_LANGS = new Set<string>(['ar', 'fr', 'en']);
 
@@ -61,6 +62,7 @@ export default async function LangLayout({
         lang === 'ar' ? 'font-arabic' : 'font-inter'
       }`}
     >
+      <HtmlLangSync lang={lang} />
       <Header lang={lang} />
       <div className="flex-1 flex flex-col">
         {children}

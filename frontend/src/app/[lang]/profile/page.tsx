@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, Suspense } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -23,6 +24,7 @@ import {
   setAuthSession,
   clearAuthSession,
 } from '@/lib/api';
+import { AuthUser, ServiceRequestItem, getErrorMessage } from '@/lib/types';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import RoleGuard from '@/components/RoleGuard';
 
@@ -36,8 +38,8 @@ function ProfileContent() {
   const notice = searchParams?.get('notice');
 
   const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<any | null>(null);
-  const [requests, setRequests] = useState<any[]>([]);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [requests, setRequests] = useState<ServiceRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Accordion panels inside Account section
@@ -120,8 +122,8 @@ function ProfileContent() {
       if (languagePref !== lang) {
         router.push(`/${languagePref}/profile`);
       }
-    } catch (err: any) {
-      setInfoError(err.message || 'Error updating profile');
+    } catch (err: unknown) {
+      setInfoError(getErrorMessage(err, 'Error updating profile'));
     } finally {
       setInfoSubmitting(false);
     }
@@ -137,8 +139,8 @@ function ProfileContent() {
       const merged = { ...(user || {}), ...updated, avatarUrl: res.url };
       setUser(merged);
       setAuthSession(token, merged);
-    } catch (err: any) {
-      alert(err.message || 'Avatar upload failed');
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, 'Avatar upload failed'));
     } finally {
       setAvatarUploading(false);
     }
@@ -172,8 +174,8 @@ function ProfileContent() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-    } catch (err: any) {
-      setPwdError(err.message || 'Failed to change password');
+    } catch (err: unknown) {
+      setPwdError(getErrorMessage(err, 'Failed to change password'));
     } finally {
       setPwdSubmitting(false);
     }
@@ -339,7 +341,7 @@ function ProfileContent() {
               <div className="space-y-3">
                 {openRequests.map((req) => {
                   const quotesCount = req.quotes?.length || 0;
-                  const accepted = req.quotes?.find((q: any) => q.status === 'ACCEPTED');
+                  const accepted = req.quotes?.find((q) => q.status === 'ACCEPTED');
 
                   return (
                     <article
@@ -458,9 +460,12 @@ function ProfileContent() {
               >
                 <div className="flex items-center gap-3">
                   {user.avatarUrl ? (
-                    <img
+                    <Image
                       src={getFileUrl(user.avatarUrl)}
-                      alt={user.fullName}
+                      alt={user.fullName || 'User'}
+                      width={36}
+                      height={36}
+                      unoptimized
                       className="w-9 h-9 rounded-full object-cover border border-border-subtle"
                     />
                   ) : (

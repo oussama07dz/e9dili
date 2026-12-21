@@ -29,9 +29,15 @@ import {
   FALLBACK_CATEGORIES,
   getCategoryMaterialIcon,
 } from '@/lib/catalog';
+import type {
+  AuthUser,
+  CommuneSummary,
+  ServiceRequestItem,
+  WilayaSummary,
+} from '@/lib/types';
 import MobileBottomNav from '@/components/MobileBottomNav';
 
-function pickDefaultCommune(list: any[], wilaya?: any): string {
+function pickDefaultCommune(list: CommuneSummary[], wilaya?: WilayaSummary | null): string {
   if (!Array.isArray(list) || list.length === 0) return '';
   if (wilaya) {
     const wFr = String(wilaya.nameFr || '').trim().toLowerCase();
@@ -47,12 +53,12 @@ function pickDefaultCommune(list: any[], wilaya?: any): string {
 }
 
 // --- CUSTOMER DASHBOARD (Rendered when signed in as CUSTOMER) ---
-function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; currentUser: any; notice?: string | null }) {
+function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; currentUser: AuthUser; notice?: string | null }) {
   const router = useRouter();
   const t = translations[lang] || translations.ar;
-  const [requests, setRequests] = useState<any[]>([]);
+  const [requests, setRequests] = useState<ServiceRequestItem[]>([]);
   const [categories, setCategories] = useState<CatalogCategory[]>(FALLBACK_CATEGORIES);
-  const [communes, setCommunes] = useState<any[]>([]);
+  const [communes, setCommunes] = useState<CommuneSummary[]>([]);
   const [selectedCommune, setSelectedCommune] = useState<string>('');
   const [activeWilayaName, setActiveWilayaName] = useState<string>(
     lang === 'ar' ? 'الجزائر' : lang === 'fr' ? 'Algérie' : 'Algeria'
@@ -76,7 +82,7 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
         setActiveWilayaName(formatWilayaName(firstWilaya, lang));
         const cList = await fetchCommunes(firstWilaya.code).catch(() => []);
         const activeCommunes = Array.isArray(cList)
-          ? cList.filter((commune: any) => commune.isActive !== false)
+          ? (cList as CommuneSummary[]).filter((commune) => commune.isActive !== false)
           : [];
         if (activeCommunes.length > 0) {
           setCommunes(activeCommunes);
@@ -87,7 +93,7 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
 
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
-      setLoading(false);
+      queueMicrotask(() => setLoading(false));
       return;
     }
 
@@ -321,7 +327,7 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {openRequests.map((req) => {
                 const quotesCount = req.quotes?.length || 0;
-                const acceptedQuote = req.quotes?.find((q: any) => q.status === 'ACCEPTED');
+                const acceptedQuote = req.quotes?.find((q) => q.status === 'ACCEPTED');
 
                 return (
                   <article
@@ -445,7 +451,7 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
 // --- PUBLIC MARKETING LANDING PAGE (Stitch Desktop 01 + Mobile 02) ---
 function PublicLandingPage({ lang }: { lang: Language }) {
   const router = useRouter();
-  const [communes, setCommunes] = useState<any[]>([]);
+  const [communes, setCommunes] = useState<CommuneSummary[]>([]);
   const [categories, setCategories] = useState<CatalogCategory[]>(FALLBACK_CATEGORIES);
   const [selectedCommune, setSelectedCommune] = useState<string>('');
   const [activeWilayaName, setActiveWilayaName] = useState<string>(
@@ -469,7 +475,7 @@ function PublicLandingPage({ lang }: { lang: Language }) {
         setActiveWilayaName(formatWilayaName(firstWilaya, lang));
         const cList = await fetchCommunes(firstWilaya.code).catch(() => []);
         const activeCommunes = Array.isArray(cList)
-          ? cList.filter((commune: any) => commune.isActive !== false)
+          ? (cList as CommuneSummary[]).filter((commune) => commune.isActive !== false)
           : [];
         if (activeCommunes.length > 0) {
           setCommunes(activeCommunes);
@@ -912,7 +918,7 @@ function MainHomeContent() {
   const lang: Language = resolveLanguage(rawLang);
   const notice = searchParams?.get('notice');
 
-  const [currentUser, setCurrentUser] = useState<any | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {

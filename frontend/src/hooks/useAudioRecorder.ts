@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { getErrorMessage } from '@/lib/types';
 
 export interface AudioRecorderState {
   isRecording: boolean;
@@ -33,7 +34,18 @@ export function useAudioRecorder(maxDurationSeconds = 30): AudioRecorderState {
     };
   }, [audioUrl]);
 
-  const startRecording = async () => {
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    }
+  }, []);
+
+  const startRecording = useCallback(async () => {
     setError(null);
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -88,25 +100,14 @@ export function useAudioRecorder(maxDurationSeconds = 30): AudioRecorderState {
           stopRecording();
         }
       }, 500);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Audio recorder error:', err);
-      setError(err.message || 'Could not access microphone');
+      setError(getErrorMessage(err, 'Could not access microphone'));
       setIsRecording(false);
     }
-  };
+  }, [maxDurationSeconds, stopRecording]);
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    }
-  };
-
-  const resetRecording = () => {
+  const resetRecording = useCallback(() => {
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
     }
@@ -116,7 +117,7 @@ export function useAudioRecorder(maxDurationSeconds = 30): AudioRecorderState {
     setRecordingDuration(0);
     setIsRecording(false);
     setError(null);
-  };
+  }, [audioUrl]);
 
   return {
     isRecording,

@@ -1,10 +1,13 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Language, translations } from '@/lib/translations';
 import { clearAuthSession, fetchProProfile, fetchKycStatus, getFileUrl } from '@/lib/api';
+import { useStoredUser } from '@/hooks/useStoredUser';
+import type { ProProfileSummary } from '@/lib/types';
 import { EqdiliMark } from './EqdiliMark';
 
 interface ProShellProps {
@@ -26,42 +29,40 @@ export default function ProShell({
   const router = useRouter();
   const t = translations[lang] || translations.ar;
 
-  const [user, setUser] = useState<any>(null);
-  const [proProfile, setProProfile] = useState<any>(null);
+  const user = useStoredUser(false);
+  const [proProfile, setProProfile] = useState<ProProfileSummary | null>(null);
   const [profileLoading, setProfileLoading] = useState<boolean>(creditsOverride === undefined);
-  const [kycStatus, setKycStatus] = useState<string>(kycStatusOverride || 'UNSUBMITTED');
+  const [fetchedKycStatus, setFetchedKycStatus] = useState<string>('UNSUBMITTED');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  const kycStatus = kycStatusOverride || fetchedKycStatus;
+
   useEffect(() => {
-    const saved = localStorage.getItem('eqdili_user');
-    if (saved) {
-      try {
-        setUser(JSON.parse(saved));
-      } catch {
-        setUser(null);
-      }
-    }
+    let active = true;
     const token = localStorage.getItem('eqdili_token');
     if (token) {
       fetchProProfile(token)
         .then((p) => {
-          if (p) setProProfile(p);
+          if (active && p) setProProfile(p);
         })
         .catch(() => {})
-        .finally(() => setProfileLoading(false));
+        .finally(() => {
+          if (active) setProfileLoading(false);
+        });
       fetchKycStatus(token)
         .then((k) => {
-          if (k?.kycStatus) setKycStatus(k.kycStatus);
+          if (active && k?.kycStatus) setFetchedKycStatus(k.kycStatus);
         })
         .catch(() => {});
     } else {
-      setProfileLoading(false);
+      queueMicrotask(() => {
+        if (active) setProfileLoading(false);
+      });
     }
+    return () => {
+      active = false;
+    };
   }, []);
-
-  useEffect(() => {
-    if (kycStatusOverride) setKycStatus(kycStatusOverride);
-  }, [kycStatusOverride]);
 
   const resolvedCredits =
     creditsOverride !== undefined
@@ -232,9 +233,12 @@ export default function ProShell({
             {/* Compact Artisan Profile Strip */}
             <div className="flex items-center gap-3 px-2 pb-3 border-b border-border-subtle">
               {user?.avatarUrl ? (
-                <img
+                <Image
                   src={getFileUrl(user.avatarUrl)}
                   alt={displayName}
+                  width={40}
+                  height={40}
+                  unoptimized
                   className="w-10 h-10 rounded-full object-cover border border-border-subtle shrink-0"
                 />
               ) : (

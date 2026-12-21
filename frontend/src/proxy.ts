@@ -146,7 +146,7 @@ function redirectRoleMismatch(request: NextRequest, lang: string, role: UserRole
   return NextResponse.redirect(new URL(target, request.url));
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Ignore static assets, internal next paths, and api routes
@@ -256,7 +256,14 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  const response = NextResponse.next();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-eqdili-lang', lang);
+
+  const response = NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  });
   return hadInvalidToken ? clearAuthCookies(response, request) : response;
 }
 

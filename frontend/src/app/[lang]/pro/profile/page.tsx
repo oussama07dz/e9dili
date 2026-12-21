@@ -18,6 +18,14 @@ import {
   fetchWilayas,
   setAuthSession,
 } from '@/lib/api';
+import {
+  AuthUser,
+  CommuneSummary,
+  ProProfileSummary,
+  ServiceSummary,
+  WilayaSummary,
+  getErrorMessage,
+} from '@/lib/types';
 import ProShell from '@/components/ProShell';
 
 function ProProfileContent() {
@@ -37,22 +45,24 @@ function ProProfileContent() {
   const [businessName, setBusinessName] = useState('');
   const [bio, setBio] = useState('');
   const [coverageRadiusKm, setCoverageRadiusKm] = useState(15);
-  const [allWilayas, setAllWilayas] = useState<any[]>([]);
+  const [allWilayas, setAllWilayas] = useState<WilayaSummary[]>([]);
   const [selectedWilayaCode, setSelectedWilayaCode] = useState<number | ''>('');
   const [wilayaSearch, setWilayaSearch] = useState('');
   const [wilayaDropdownOpen, setWilayaDropdownOpen] = useState(false);
 
   const [selectedCommuneId, setSelectedCommuneId] = useState<number | ''>('');
-  const [allCommunes, setAllCommunes] = useState<any[]>([]);
-  const [allServices, setAllServices] = useState<any[]>([]);
+  const [allCommunes, setAllCommunes] = useState<CommuneSummary[]>([]);
+  const [allServices, setAllServices] = useState<ServiceSummary[]>([]);
   const [selectedServiceSlugs, setSelectedServiceSlugs] = useState<string[]>([]);
   const [selectedCommuneIds, setSelectedCommuneIds] = useState<number[]>([]);
 
   useEffect(() => {
     const token = localStorage.getItem('eqdili_token');
     if (!token) {
-      setErrorMsg(lang === 'ar' ? 'يرجى تسجيل الدخول أولاً' : 'Connexion requise');
-      setLoading(false);
+      queueMicrotask(() => {
+        setErrorMsg(lang === 'ar' ? 'يرجى تسجيل الدخول أولاً' : 'Connexion requise');
+        setLoading(false);
+      });
       return;
     }
 
@@ -61,7 +71,7 @@ function ProProfileContent() {
       fetchServices().catch(() => []),
       fetchWilayas(true).catch(() => []),
     ])
-      .then(async ([profile, services, wilayas]) => {
+      .then(async ([profile, services, wilayas]: [ProProfileSummary | null, ServiceSummary[], WilayaSummary[]]) => {
         if (Array.isArray(services)) setAllServices(services);
         if (Array.isArray(wilayas)) setAllWilayas(wilayas);
 
@@ -73,48 +83,50 @@ function ProProfileContent() {
           setBio(profile.bio || '');
           setCoverageRadiusKm(profile.coverageRadiusKm || 15);
           const profileLocationIsActive = Array.isArray(wilayas) && wilayas.some(
-            (wilaya: any) => Number(wilaya.code) === Number(profile.wilayaCode),
+            (wilaya) => Number(wilaya.code) === Number(profile.wilayaCode),
           );
-          if (profileLocationIsActive) {
+          if (profileLocationIsActive && profile.wilayaCode !== undefined) {
             initialWilayaCode = profile.wilayaCode;
             if (profile.communeId) initialCommuneId = profile.communeId;
           }
           if (Array.isArray(profile.services)) {
             setSelectedServiceSlugs(
-              profile.services.map((s: any) => s.service?.slug || s.slug).filter(Boolean)
+              profile.services
+                .map((s) => s.service?.slug || s.slug)
+                .filter((slug): slug is string => Boolean(slug))
             );
           }
           const rawCoverage = profile.coverageCommunes || profile.communeCoverage;
           if (Array.isArray(rawCoverage)) {
-            setSelectedCommuneIds(rawCoverage.map((c: any) => c.communeId));
+            setSelectedCommuneIds(rawCoverage.map((c) => c.communeId));
           }
         }
 
         if (!initialWilayaCode && Array.isArray(wilayas) && wilayas.length > 0) {
-          const activeW = wilayas.find((w: any) => w.isActive !== false) || wilayas[0];
+          const activeW = wilayas.find((w) => w.isActive !== false) || wilayas[0];
           initialWilayaCode = activeW ? activeW.code : wilayas[0].code;
         }
 
         setSelectedWilayaCode(initialWilayaCode);
-        const foundW = wilayas?.find((w: any) => Number(w.code) === Number(initialWilayaCode));
+        const foundW = wilayas?.find((w) => Number(w.code) === Number(initialWilayaCode));
         if (foundW) setWilayaSearch(formatWilayaName(foundW, lang));
 
         if (initialWilayaCode) {
-          const response = await fetchCommunes(Number(initialWilayaCode)).catch(() => []);
+          const response = (await fetchCommunes(Number(initialWilayaCode)).catch(() => [])) as CommuneSummary[];
           const communes = Array.isArray(response)
-            ? response.filter((commune: any) => commune.isActive !== false)
+            ? response.filter((commune) => commune.isActive !== false)
             : [];
           setAllCommunes(communes);
           if (
             initialCommuneId &&
-            communes.some((commune: any) => Number(commune.id) === Number(initialCommuneId))
+            communes.some((commune) => Number(commune.id) === Number(initialCommuneId))
           ) {
             setSelectedCommuneId(initialCommuneId);
           } else if (communes.length > 0) {
-            const matchedW = wilayas?.find((w: any) => Number(w.code) === Number(initialWilayaCode));
+            const matchedW = wilayas?.find((w) => Number(w.code) === Number(initialWilayaCode));
             const capitalCommune = matchedW
               ? communes.find(
-                  (c: any) =>
+                  (c) =>
                     c.slug === matchedW.slug ||
                     c.nameFr?.toLowerCase() === matchedW.nameFr?.toLowerCase(),
                 )
@@ -133,9 +145,9 @@ function ProProfileContent() {
     setSelectedCommuneIds([]);
     setHasUnsaved(true);
     try {
-      const response = await fetchCommunes(newWilayaCode);
+      const response = (await fetchCommunes(newWilayaCode)) as CommuneSummary[];
       const communes = Array.isArray(response)
-        ? response.filter((commune: any) => commune.isActive !== false)
+        ? response.filter((commune) => commune.isActive !== false)
         : [];
       setAllCommunes(communes);
       if (communes.length > 0) {
@@ -207,7 +219,7 @@ function ProProfileContent() {
       const savedUserStr = localStorage.getItem('eqdili_user');
       if (savedUserStr) {
         try {
-          const savedUser = JSON.parse(savedUserStr);
+          const savedUser = JSON.parse(savedUserStr) as AuthUser;
           if (savedUser.role !== 'ADMIN') {
             savedUser.role = 'PRO';
           }
@@ -226,8 +238,8 @@ function ProProfileContent() {
           ? 'Modifications enregistrées avec succès'
           : 'Changes saved successfully'
       );
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Error updating profile');
+    } catch (err: unknown) {
+      setErrorMsg(getErrorMessage(err, 'Error updating profile'));
     } finally {
       setSubmitting(false);
     }
@@ -363,12 +375,13 @@ function ProProfileContent() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {allServices.map((srv) => {
-                    const selected = selectedServiceSlugs.includes(srv.slug);
+                    const slug = srv.slug || '';
+                    const selected = selectedServiceSlugs.includes(slug);
                     return (
                       <button
-                        key={srv.slug}
+                        key={slug || srv.id}
                         type="button"
-                        onClick={() => toggleService(srv.slug)}
+                        onClick={() => slug && toggleService(slug)}
                         className={`min-h-[64px] flex items-center justify-between p-4 rounded-xl text-start transition-all cursor-pointer ${
                           selected
                             ? 'border-2 border-secondary bg-surface-tint-teal'
@@ -384,7 +397,7 @@ function ProProfileContent() {
                             }`}
                           >
                             <span className="material-symbols-outlined text-[24px]">
-                              {getServiceIcon(srv.slug)}
+                              {getServiceIcon(slug)}
                             </span>
                           </div>
                           <span
@@ -434,8 +447,10 @@ function ProProfileContent() {
                     {lang === 'ar' ? 'الولاية الأساسية' : lang === 'fr' ? 'Wilaya principale' : 'Primary Wilaya'}
                   </label>
                   <div className="relative">
-                    <span className="material-symbols-outlined text-text-secondary absolute start-3.5 top-1/2 -translate-y-1/2 text-[20px]">
-                      search
+                    <span className="absolute start-3.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-text-secondary">
+                      <span className="material-symbols-outlined text-[20px]">
+                        search
+                      </span>
                     </span>
                     <input
                       id="wilaya-search"
@@ -456,8 +471,10 @@ function ProProfileContent() {
                       }
                       className="w-full h-12 ps-11 pe-10 rounded-lg border border-border-strong bg-surface-canvas text-sm text-text-primary focus:border-secondary focus:ring-2 focus:ring-secondary/20 outline-none"
                     />
-                    <span className="material-symbols-outlined text-secondary absolute end-3.5 top-1/2 -translate-y-1/2 text-[20px]">
-                      location_on
+                    <span className="absolute end-3.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-secondary">
+                      <span className="material-symbols-outlined text-[20px]">
+                        location_on
+                      </span>
                     </span>
                   </div>
 

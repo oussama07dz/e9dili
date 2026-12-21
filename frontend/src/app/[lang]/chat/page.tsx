@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, Suspense } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import RoleGuard from '@/components/RoleGuard';
@@ -192,9 +193,12 @@ function ChatInboxContent() {
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       {room.partner?.avatarUrl ? (
-                        <img
+                        <Image
                           src={getFileUrl(room.partner.avatarUrl)}
                           alt={room.partner?.name || 'Partner'}
+                          width={44}
+                          height={44}
+                          unoptimized
                           className="w-11 h-11 rounded-full object-cover border border-border-subtle shrink-0"
                         />
                       ) : (

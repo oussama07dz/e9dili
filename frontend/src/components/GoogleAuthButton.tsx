@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginWithGoogle, setAuthSession, resolveSafeRoleRedirect } from '@/lib/api';
 import { Language } from '@/lib/translations';
+import { AuthUser, getErrorMessage } from '@/lib/types';
 
 interface GoogleAuthButtonProps {
   lang: Language;
@@ -11,7 +12,7 @@ interface GoogleAuthButtonProps {
   role?: 'CUSTOMER' | 'PRO';
   redirectUrl?: string;
   preventRedirect?: boolean;
-  onSuccess?: (user: any) => void;
+  onSuccess?: (user: AuthUser) => void;
   onError?: (errorMessage: string) => void;
   onLoadingChange?: (loading: boolean) => void;
   className?: string;
@@ -84,14 +85,16 @@ export default function GoogleAuthButton({
               : 'Google sign-in failed',
           );
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         onError?.(
-          err.message ||
-            (lang === 'ar'
+          getErrorMessage(
+            err,
+            lang === 'ar'
               ? 'حدث خطأ أثناء الاتصال بحساب Google'
               : lang === 'fr'
               ? 'Une erreur est survenue lors de la connexion Google'
-              : 'An error occurred during Google sign-in'),
+              : 'An error occurred during Google sign-in',
+          ),
         );
       } finally {
         setIsSubmitting(false);
@@ -122,6 +125,7 @@ export default function GoogleAuthButton({
 
     const targetSrc = `${GIS_SCRIPT_URL}?hl=${lang}`;
     const existingScript = document.getElementById(GIS_SCRIPT_ID) as HTMLScriptElement | null;
+    let cancelled = false;
 
     if (existingScript) {
       const sameLang = existingScript.getAttribute('data-lang') === lang;
@@ -129,21 +133,30 @@ export default function GoogleAuthButton({
 
       if (sameLang && !failed) {
         if (window.google?.accounts?.id) {
-          setScriptLoaded(true);
-          return;
+          queueMicrotask(() => {
+            if (!cancelled) setScriptLoaded(true);
+          });
+          return () => {
+            cancelled = true;
+          };
         }
-        const handleLoad = () => setScriptLoaded(true);
+        const handleLoad = () => {
+          if (!cancelled) setScriptLoaded(true);
+        };
         const handleError = () => onErrorRef.current?.(getLoadErrorMessage());
         existingScript.addEventListener('load', handleLoad, { once: true });
         existingScript.addEventListener('error', handleError, { once: true });
         return () => {
+          cancelled = true;
           existingScript.removeEventListener('load', handleLoad);
           existingScript.removeEventListener('error', handleError);
         };
       }
       // Language changed or previous load failed: replace script
       existingScript.remove();
-      setScriptLoaded(false);
+      queueMicrotask(() => {
+        if (!cancelled) setScriptLoaded(false);
+      });
     }
 
     const script = document.createElement('script');
@@ -154,7 +167,7 @@ export default function GoogleAuthButton({
     script.defer = true;
     script.onload = () => {
       script.setAttribute('data-loaded', 'true');
-      setScriptLoaded(true);
+      if (!cancelled) setScriptLoaded(true);
     };
     script.onerror = () => {
       script.setAttribute('data-error', 'true');
@@ -162,6 +175,9 @@ export default function GoogleAuthButton({
     };
 
     document.head.appendChild(script);
+    return () => {
+      cancelled = true;
+    };
   }, [lang]);
 
   // Function to render Google button with appropriate measured width

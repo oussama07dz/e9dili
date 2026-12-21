@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -20,6 +21,11 @@ import {
   getFileUrl,
   clearAuthSession,
 } from '@/lib/api';
+import {
+  ServiceRequestItem,
+  getErrorMessage,
+  getErrorStatus,
+} from '@/lib/types';
 import RoleGuard from '@/components/RoleGuard';
 
 function RequestDetailsContent() {
@@ -30,7 +36,7 @@ function RequestDetailsContent() {
   const lang: Language = resolveLanguage(rawLang);
   const t = translations[lang] || translations.ar;
 
-  const [request, setRequest] = useState<any | null>(null);
+  const [request, setRequest] = useState<ServiceRequestItem | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<string>('CUSTOMER');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +53,13 @@ function RequestDetailsContent() {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewSuccess, setReviewSuccess] = useState(false);
 
-  const loadData = () => {
+  const fetchRequestData = useCallback(() => {
     const token = localStorage.getItem('eqdili_token');
     const savedUser = localStorage.getItem('eqdili_user');
     if (savedUser) {
       try {
-        setCurrentUserRole(JSON.parse(savedUser)?.role || 'CUSTOMER');
+        const parsedRole = JSON.parse(savedUser)?.role || 'CUSTOMER';
+        queueMicrotask(() => setCurrentUserRole(parsedRole));
       } catch {
         // ignore
       }
@@ -63,23 +70,21 @@ function RequestDetailsContent() {
       return;
     }
 
-    setLoading(true);
-    setError(null);
     fetchRequestDetails(requestId, token)
-      .then((data) => {
+      .then((data: ServiceRequestItem) => {
         setRequest(data);
-        const accepted = data.quotes?.find((q: any) => q.status === 'ACCEPTED');
+        const accepted = data.quotes?.find((q) => q.status === 'ACCEPTED');
         if (accepted && accepted.pro?.user?.phoneNumber) {
           setAcceptedPhone(accepted.pro.user.phoneNumber);
         }
       })
-      .catch((err: any) => {
-        if (err?.status === 401) {
+      .catch((err: unknown) => {
+        const status = getErrorStatus(err);
+        if (status === 401) {
           clearAuthSession();
           router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/request/track/${requestId}`)}`);
           return;
         }
-        const status = err?.status;
         if (status === 403) {
           setError(
             lang === 'ar'
@@ -111,22 +116,30 @@ function RequestDetailsContent() {
           return;
         }
         setError(
-          err?.message ||
-            (lang === 'ar'
+          getErrorMessage(
+            err,
+            lang === 'ar'
               ? 'تعذر تحميل الطلب حالياً.'
               : lang === 'fr'
               ? 'Impossible de charger la demande.'
-              : 'Unable to load request.')
+              : 'Unable to load request.',
+          )
         );
       })
       .finally(() => setLoading(false));
-  };
+  }, [lang, requestId, router]);
+
+  const loadData = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    fetchRequestData();
+  }, [fetchRequestData]);
 
   useEffect(() => {
     if (requestId) {
-      loadData();
+      fetchRequestData();
     }
-  }, [requestId]);
+  }, [requestId, fetchRequestData]);
 
   const handleAcceptQuote = async (quoteId: string) => {
     const token = localStorage.getItem('eqdili_token');
@@ -155,14 +168,16 @@ function RequestDetailsContent() {
         setAcceptedPhone(revealedPhone);
       }
       loadData();
-    } catch (err: any) {
+    } catch (err: unknown) {
       alert(
-        err.message ||
-          (lang === 'ar'
+        getErrorMessage(
+          err,
+          lang === 'ar'
             ? 'خطأ في قبول عرض السعر'
             : lang === 'fr'
             ? 'Erreur lors de l’acceptation du devis'
-            : 'Error accepting quote')
+            : 'Error accepting quote',
+        )
       );
     } finally {
       setAcceptingQuoteId(null);
@@ -189,14 +204,16 @@ function RequestDetailsContent() {
         setShowReviewModal(false);
         loadData();
       }, 1500);
-    } catch (err: any) {
+    } catch (err: unknown) {
       alert(
-        err.message ||
-          (lang === 'ar'
+        getErrorMessage(
+          err,
+          lang === 'ar'
             ? 'خطأ في إرسال التقييم'
             : lang === 'fr'
             ? 'Erreur lors de l’envoi de l’avis'
-            : 'Error submitting review')
+            : 'Error submitting review',
+        )
       );
     } finally {
       setSubmittingReview(false);
@@ -239,9 +256,9 @@ function RequestDetailsContent() {
   }
 
   const quotes = Array.isArray(request.quotes) ? request.quotes : [];
-  const acceptedQuote = quotes.find((q: any) => q.status === 'ACCEPTED');
+  const acceptedQuote = quotes.find((q) => q.status === 'ACCEPTED');
   const acceptedChatRoom = acceptedQuote
-    ? request.chatRooms?.find((r: any) => r.proId === acceptedQuote.proId)
+    ? request.chatRooms?.find((r) => r.proId === acceptedQuote.proId)
     : null;
   const hasQuotes = quotes.length > 0;
   const stepPhase = acceptedQuote ? 3 : hasQuotes ? 2 : 1;
@@ -431,8 +448,8 @@ function RequestDetailsContent() {
                     try {
                       await completeServiceRequest(requestId, token);
                       loadData();
-                    } catch (err: any) {
-                      alert(err.message || 'Error completing request');
+                    } catch (err: unknown) {
+                      alert(getErrorMessage(err, 'Error completing request'));
                     } finally {
                       setCompletingRequest(false);
                     }
@@ -490,9 +507,9 @@ function RequestDetailsContent() {
                     href={getFileUrl(url)}
                     target="_blank"
                     rel="noreferrer"
-                    className="h-24 rounded-lg overflow-hidden border border-border-subtle block"
+                    className="relative h-24 rounded-lg overflow-hidden border border-border-subtle block"
                   >
-                    <img src={getFileUrl(url)} alt={`req-${idx}`} className="w-full h-full object-cover" />
+                    <Image src={getFileUrl(url)} alt={`req-${idx}`} fill sizes="200px" unoptimized className="object-cover" />
                   </a>
                 ))}
               </div>
@@ -521,7 +538,7 @@ function RequestDetailsContent() {
               </p>
             </div>
           ) : (
-            quotes.map((quote: any) => {
+            quotes.map((quote) => {
               const isAccepted = quote.status === 'ACCEPTED';
               const artisanName =
                 quote.pro?.businessName ||
@@ -548,9 +565,9 @@ function RequestDetailsContent() {
                           </span>
                           <span>{lang === 'ar' ? 'حرفي موثق' : t.verified}</span>
                         </span>
-                        {quote.pro?.ratingAvg > 0 && (
+                        {(quote.pro?.ratingAvg ?? 0) > 0 && (
                           <span className="text-xs font-semibold text-text-secondary">
-                            ★ {Number(quote.pro.ratingAvg).toFixed(1)}
+                            ★ {Number(quote.pro?.ratingAvg ?? 0).toFixed(1)}
                           </span>
                         )}
                       </div>

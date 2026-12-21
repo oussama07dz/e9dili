@@ -17,6 +17,13 @@ import {
   sendChatMessageRest,
   clearAuthSession,
 } from '@/lib/api';
+import {
+  AuthUser,
+  ChatMessageDto,
+  ChatRoomSummary,
+  getErrorMessage,
+  getErrorStatus,
+} from '@/lib/types';
 import RoleGuard from '@/components/RoleGuard';
 
 function ChatRoomContent() {
@@ -28,8 +35,8 @@ function ChatRoomContent() {
   const router = useRouter();
 
   const [token, setToken] = useState<string>('');
-  const [currentUser, setCurrentUser] = useState<any | null>(null);
-  const [roomMeta, setRoomMeta] = useState<any | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [roomMeta, setRoomMeta] = useState<ChatRoomSummary | null>(null);
   const [loadingRoom, setLoadingRoom] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [accessStatus, setAccessStatus] = useState<number | null>(null);
@@ -59,10 +66,10 @@ function ChatRoomContent() {
       return;
     }
 
-    let parsedUser: any = null;
+    let parsedUser: AuthUser | null = null;
     if (savedUser) {
       try {
-        parsedUser = JSON.parse(savedUser);
+        parsedUser = JSON.parse(savedUser) as AuthUser;
       } catch {
         // ignore
       }
@@ -72,14 +79,14 @@ function ChatRoomContent() {
       fetchChatRoomMessages(roomId, savedToken),
       fetchChatRooms(savedToken).catch(() => []),
     ])
-      .then(([history, rooms]) => {
+      .then(([history, rooms]: [ChatMessageDto[], ChatRoomSummary[]]) => {
         setToken(savedToken);
         if (parsedUser) setCurrentUser(parsedUser);
         setAccessError(null);
         setAccessStatus(null);
         if (Array.isArray(history)) {
           setMessages(
-            history.map((m: any) => ({
+            history.map((m) => ({
               id: m.id,
               senderId: m.senderId,
               senderRole: m.sender?.role || m.senderRole,
@@ -92,19 +99,19 @@ function ChatRoomContent() {
           );
         }
         if (Array.isArray(rooms)) {
-          const found = rooms.find((r: any) => r.id === roomId);
+          const found = rooms.find((r) => r.id === roomId);
           if (found) setRoomMeta(found);
         }
       })
-      .catch((err: any) => {
-        if (err?.status === 401) {
+      .catch((err: unknown) => {
+        const status = getErrorStatus(err) ?? 500;
+        if (status === 401) {
           clearAuthSession();
           router.replace(
             `/${lang}/auth/login?redirect=${encodeURIComponent(`/${lang}/chat/${roomId}`)}`,
           );
           return;
         }
-        const status = err?.status || 500;
         setAccessStatus(status);
         if (status === 400) {
           setAccessError(
@@ -177,9 +184,9 @@ function ChatRoomContent() {
             },
           ];
         });
-      } catch (err: any) {
+      } catch (err: unknown) {
         setInputText(trimmed);
-        alert(err?.message || 'Failed to send message');
+        alert(getErrorMessage(err, 'Failed to send message'));
       } finally {
         setSending(false);
       }

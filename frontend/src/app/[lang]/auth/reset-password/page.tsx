@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { translations, Language, resolveLanguage, isRtlLang } from '@/lib/translations';
+import { Language, resolveLanguage } from '@/lib/translations';
 import { resetPassword } from '@/lib/api';
+import { getErrorMessage } from '@/lib/types';
 import { Lock, CheckCircle, AlertCircle } from 'lucide-react';
 
 function ResetPasswordContent() {
@@ -65,14 +65,16 @@ function ResetPasswordContent() {
       setTimeout(() => {
         router.push(`/${lang}`);
       }, 2500);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(
-        err.message ||
-          (lang === 'ar'
+        getErrorMessage(
+          err,
+          lang === 'ar'
             ? 'فشل إعادة تعيين كلمة المرور'
             : lang === 'fr'
             ? 'Échec de la réinitialisation'
-            : 'Password reset failed')
+            : 'Password reset failed',
+        )
       );
     } finally {
       setLoading(false);

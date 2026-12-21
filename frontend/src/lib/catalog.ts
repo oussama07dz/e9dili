@@ -236,9 +236,11 @@ export interface CommuneItem {
   wilayaCode: number;
   nameAr: string;
   nameFr: string;
+  slug?: string;
   postalCode?: string | null;
   latitude?: number;
   longitude?: number;
+  isActive?: boolean;
 }
 
 const SCHEMA_FIELD_ORDER: Record<string, number> = {

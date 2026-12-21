@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { translations, Language, resolveLanguage } from '@/lib/translations';
 import { loginUser, requestPasswordReset, setAuthSession, resolveSafeRoleRedirect } from '@/lib/api';
+import { getErrorMessage, getErrorStatus } from '@/lib/types';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
 
 function LoginContent() {
@@ -60,10 +61,10 @@ function LoginContent() {
       } else {
         throw new Error(lang === 'ar' ? 'فشل تسجيل الدخول' : 'Login failed');
       }
-    } catch (err: any) {
-      const rawMsg = String(err?.message || '');
+    } catch (err: unknown) {
+      const rawMsg = getErrorMessage(err, '');
       const lowerMsg = rawMsg.toLowerCase();
-      if (lowerMsg.includes('invalid credentials') || err?.status === 401) {
+      if (lowerMsg.includes('invalid credentials') || getErrorStatus(err) === 401) {
         setError(
           lang === 'ar'
             ? 'البريد الإلكتروني / رقم الهاتف أو كلمة المرور غير صحيحة'
@@ -111,9 +112,9 @@ function LoginContent() {
     try {
       await requestPasswordReset(forgotEmail.trim());
       setForgotSuccess(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setForgotError(
-        err.message || (lang === 'ar' ? 'خطأ في إرسال الرابط' : 'Error sending reset link')
+        getErrorMessage(err, lang === 'ar' ? 'خطأ في إرسال الرابط' : 'Error sending reset link')
       );
     } finally {
       setForgotLoading(false);
@@ -219,8 +220,10 @@ function LoginContent() {
                 {t.emailOrPhoneLabel}
               </label>
               <div className="relative flex items-center">
-                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
-                  person
+                <span className="absolute start-3.5 flex items-center pointer-events-none text-text-tertiary">
+                  <span className="material-symbols-outlined text-[20px]">
+                    person
+                  </span>
                 </span>
                 <input
                   id="identifierInput"
@@ -243,8 +246,10 @@ function LoginContent() {
                 {t.passwordLabel}
               </label>
               <div className="relative flex items-center">
-                <span className="material-symbols-outlined absolute start-3.5 text-text-tertiary text-[20px] pointer-events-none">
-                  lock
+                <span className="absolute start-3.5 flex items-center pointer-events-none text-text-tertiary">
+                  <span className="material-symbols-outlined text-[20px]">
+                    lock
+                  </span>
                 </span>
                 <input
                   id="passwordInput"

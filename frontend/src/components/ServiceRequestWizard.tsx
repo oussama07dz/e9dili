@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   translations,
@@ -1394,7 +1395,7 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
                   <div className="grid grid-cols-3 gap-2.5">
                     {uploadedPhotos.map((url, idx) => (
                       <div key={`uploaded-${idx}`} className="relative h-24 rounded-xl overflow-hidden border border-border-subtle">
-                        <img src={getFileUrl(url)} alt={`upload-${idx}`} className="w-full h-full object-cover" />
+                        <Image src={getFileUrl(url)} alt={`upload-${idx}`} fill sizes="200px" unoptimized className="object-cover" />
                         <button
                           type="button"
                           onClick={() => removeUploadedPhoto(idx)}
@@ -1407,7 +1408,7 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
                     ))}
                     {pendingPhotoFiles.map((item, idx) => (
                       <div key={`pending-${idx}`} className="relative h-24 rounded-xl overflow-hidden border border-border-subtle">
-                        <img src={item.previewUrl} alt={`pending-${idx}`} className="w-full h-full object-cover" />
+                        <Image src={item.previewUrl} alt={`pending-${idx}`} fill sizes="200px" unoptimized className="object-cover" />
                         <button
                           type="button"
                           onClick={() => removePendingPhoto(idx)}
