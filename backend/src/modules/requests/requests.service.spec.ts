@@ -276,6 +276,12 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
       expect(res.id).toBe('req-auth-2');
       expect(res.matchedProsCount).toBe(0);
       expect(prisma.serviceRequest.create).toHaveBeenCalled();
+
+      const createArgs = prisma.serviceRequest.create.mock.calls[0][0];
+      const ttlHours =
+        (createArgs.data.expiresAt.getTime() - Date.now()) / (60 * 60 * 1000);
+      expect(ttlHours).toBeGreaterThan(71.9);
+      expect(ttlHours).toBeLessThanOrEqual(72.1);
     });
 
     it('should reject invalid intakeResponses and data-URI voice notes', async () => {

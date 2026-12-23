@@ -100,14 +100,12 @@ export class RequestsService {
     const latitude = dto.latitude ?? commune.latitude;
     const longitude = dto.longitude ?? commune.longitude;
 
-    // 3. Calculate Expiration based on Urgency
+    // 3. Calculate Expiration based on Urgency (minimum 3-day open window)
     const now = new Date();
     const urgency = dto.urgency || UrgencyLevel.EMERGENCY;
-    let expirationHours = 24;
+    let expirationHours = 72; // 3 days
 
-    if (urgency === UrgencyLevel.TODAY) {
-      expirationHours = 48;
-    } else if (
+    if (
       urgency === UrgencyLevel.THIS_WEEK ||
       urgency === UrgencyLevel.FLEXIBLE
     ) {
