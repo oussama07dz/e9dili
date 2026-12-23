@@ -170,6 +170,49 @@ describe('UploadsService & UploadsController Unit Tests', () => {
     }
   });
 
+  it('should send apikey without Bearer Authorization header for sb_secret_ keys', async () => {
+    const prevEnv = {
+      SUPABASE_URL: process.env.SUPABASE_URL,
+      SUPABASE_PRIVATE_BUCKET: process.env.SUPABASE_PRIVATE_BUCKET,
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    };
+    process.env.SUPABASE_URL = 'https://demo.supabase.co/';
+    process.env.SUPABASE_PRIVATE_BUCKET = 'eqdili-private';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_test_key_value';
+
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: jest.fn().mockResolvedValue(''),
+    } as any);
+
+    try {
+      await service.saveFile(
+        {
+          originalname: 'cni.pdf',
+          mimetype: 'application/pdf',
+          size: PDF_BUFFER.length,
+          buffer: PDF_BUFFER,
+        } as any,
+        'documents',
+        'user-owner-123',
+      );
+
+      const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      const headers = init.headers as Record<string, string>;
+      expect(headers.apikey).toBe('sb_secret_test_key_value');
+      expect(headers.Authorization).toBeUndefined();
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevEnv.SUPABASE_URL === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevEnv.SUPABASE_URL;
+      if (prevEnv.SUPABASE_PRIVATE_BUCKET === undefined) delete process.env.SUPABASE_PRIVATE_BUCKET;
+      else process.env.SUPABASE_PRIVATE_BUCKET = prevEnv.SUPABASE_PRIVATE_BUCKET;
+      if (prevEnv.SUPABASE_SERVICE_ROLE_KEY === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevEnv.SUPABASE_SERVICE_ROLE_KEY;
+    }
+  });
+
   it('should throw on Vercel when Supabase Storage credentials are missing', async () => {
     const prevEnv = {
       VERCEL: process.env.VERCEL,

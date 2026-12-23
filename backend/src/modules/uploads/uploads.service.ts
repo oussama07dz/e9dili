@@ -174,6 +174,21 @@ export function assertDocumentOwnedBy(url: string, ownerId: string, fieldName: s
   return `/api/v1/uploads/documents/${encodeURIComponent(parts.ownerId)}/${encodeURIComponent(parts.filename)}`;
 }
 
+function buildSupabaseStorageHeaders(
+  serviceKey: string,
+  extra?: Record<string, string>,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: serviceKey,
+    ...(extra || {}),
+  };
+  // New sb_secret_* keys are non-JWT API keys and should use apikey only.
+  if (!serviceKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
+  return headers;
+}
+
 @Injectable()
 export class UploadsService {
   private readonly logger = new Logger(UploadsService.name);
@@ -230,12 +245,10 @@ export class UploadsService {
 
       const response = await fetch(uploadEndpoint, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${supabaseServiceKey}`,
-          apikey: supabaseServiceKey,
+        headers: buildSupabaseStorageHeaders(supabaseServiceKey, {
           'Content-Type': mimeBase,
           'x-upsert': 'false',
-        },
+        }),
         body: new Uint8Array(file.buffer),
       });
 
@@ -334,10 +347,7 @@ export class UploadsService {
       const downloadEndpoint = `${supabaseUrl}/storage/v1/object/authenticated/${encodedBucket}/${objectPath}`;
 
       const response = await fetch(downloadEndpoint, {
-        headers: {
-          Authorization: `Bearer ${supabaseServiceKey}`,
-          apikey: supabaseServiceKey,
-        },
+        headers: buildSupabaseStorageHeaders(supabaseServiceKey),
       });
 
       if (response.status === 404) {
