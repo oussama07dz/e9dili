@@ -262,6 +262,11 @@ export class RequestsService {
           select: {
             id: true,
             proId: true,
+            _count: {
+              select: {
+                messages: true,
+              },
+            },
           },
         },
         quotes: {
@@ -325,17 +330,24 @@ export class RequestsService {
     });
 
     if (isOwner || isAdmin) {
+      const quotedProIds = new Set(request.quotes.map((q) => q.proId));
+      const visibleChatRooms = request.chatRooms
+        .filter((r: any) => (r._count?.messages ?? 1) > 0 || quotedProIds.has(r.proId))
+        .map((r: any) => ({ id: r.id, proId: r.proId }));
+
       return {
         ...request,
         quotes: request.quotes.map(sanitizeQuote),
+        chatRooms: visibleChatRooms,
       };
     }
 
-    // Quoting Pro view: never expose customer name, avatar, phone, or street address before acceptance
+    // Quoting Pro view: never expose customer name, avatar, phone, or street address before acceptance.
+    // The pro may always see their own chat room to negotiate before acceptance (or view declined history).
     const isAccepted = proQuote!.status === QuoteStatus.ACCEPTED;
-    const filteredChatRooms = isAccepted
-      ? request.chatRooms.filter((r) => r.proId === proQuote!.proId)
-      : [];
+    const filteredChatRooms = request.chatRooms
+      .filter((r: any) => r.proId === proQuote!.proId)
+      .map((r: any) => ({ id: r.id, proId: r.proId }));
 
     return {
       ...request,

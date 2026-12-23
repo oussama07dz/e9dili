@@ -34,6 +34,7 @@ export interface RawProLeadRow {
   created_at: Date;
   expires_at: Date;
   distance_km: number;
+  existing_chat_room_id: string | null;
 }
 
 export interface ProLeadResult {
@@ -43,6 +44,7 @@ export interface ProLeadResult {
   createdAt: Date;
   expiresAt: Date;
   distanceKm: number;
+  existingChatRoomId: string | null;
   intakeResponses: any;
   voiceNoteUrl: string | null;
   photoUrls: string[];
@@ -186,7 +188,8 @@ export class MatchingService {
               ST_SetSRID(ST_MakePoint(p.longitude, p.latitude), 4326)::geography,
               ST_SetSRID(ST_MakePoint(r.longitude, r.latitude), 4326)::geography
             ) / 1000.0)::numeric, 1
-          )::float AS distance_km
+          )::float AS distance_km,
+          cr.id AS existing_chat_room_id
       FROM service_requests r
       JOIN services s ON s.id = r.service_id
       JOIN communes c ON c.id = r.commune_id
@@ -194,6 +197,7 @@ export class MatchingService {
       JOIN pro_profiles p ON p.id = $1::uuid
       JOIN users u ON u.id = p.user_id
       JOIN pro_services ps ON ps.service_id = r.service_id AND ps.pro_id = p.id
+      LEFT JOIN chat_rooms cr ON cr.request_id = r.id AND cr.pro_id = p.id
       WHERE 
           u.is_active = TRUE
           AND p.is_available = TRUE
@@ -234,6 +238,7 @@ export class MatchingService {
       createdAt: row.created_at,
       expiresAt: row.expires_at,
       distanceKm: Number(row.distance_km ?? 0),
+      existingChatRoomId: row.existing_chat_room_id || null,
       intakeResponses: row.intake_responses || {},
       voiceNoteUrl: row.voice_note_url || null,
       photoUrls: Array.isArray(row.photo_urls) ? row.photo_urls : [],
@@ -257,5 +262,51 @@ export class MatchingService {
         nameAr: row.commune_name_ar,
       },
     }));
+  }
+
+  /**
+   * Checks whether an approved artisan is spatially and service-eligible to
+   * initiate a pre-offer chat on an open service request.
+   * Coordinate order invariant: ST_MakePoint(longitude, latitude) SRID 4326
+   */
+  async isProEligibleForRequest(proProfileId: string, requestId: string): Promise<boolean> {
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ id: string }>>(
+      `
+      SELECT r.id
+      FROM service_requests r
+      JOIN communes c ON c.id = r.commune_id
+      JOIN wilayas w ON w.code = r.wilaya_code
+      JOIN pro_profiles p ON p.id = $1::uuid
+      JOIN users u ON u.id = p.user_id
+      JOIN pro_services ps ON ps.service_id = r.service_id AND ps.pro_id = p.id
+      WHERE
+          r.id = $2::uuid
+          AND u.is_active = TRUE
+          AND p.is_available = TRUE
+          AND p.kyc_status = 'APPROVED'
+          AND w.is_active = TRUE
+          AND c.is_active = TRUE
+          AND r.status IN ('OPEN', 'QUOTED')
+          AND r.expires_at > NOW()
+          AND r.quotes_received_count < r.max_quotes_allowed
+          AND (
+            EXISTS (
+              SELECT 1 FROM pro_commune_coverage pcc
+              WHERE pcc.pro_id = p.id AND pcc.commune_id = r.commune_id
+            )
+            OR
+            ST_DWithin(
+              ST_SetSRID(ST_MakePoint(p.longitude, p.latitude), 4326)::geography,
+              ST_SetSRID(ST_MakePoint(r.longitude, r.latitude), 4326)::geography,
+              p.coverage_radius_km * 1000
+            )
+          )
+      LIMIT 1;
+      `,
+      proProfileId,
+      requestId,
+    );
+
+    return Array.isArray(rows) && rows.length > 0;
   }
 }

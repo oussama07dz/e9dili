@@ -159,8 +159,11 @@ export interface QuoteItem {
   pro?: ProProfileSummary & { user?: AuthUser };
 }
 
+export type ChatAttachmentType = 'IMAGE' | 'VOICE_NOTE';
+
 export interface ChatMessageDto {
   id: string;
+  roomId?: string;
   senderId: string;
   senderRole?: UserRole;
   sender?: {
@@ -171,6 +174,7 @@ export interface ChatMessageDto {
   };
   content?: string | null;
   attachmentUrl?: string | null;
+  attachmentType?: ChatAttachmentType | string | null;
   isRead?: boolean;
   createdAt: string;
 }
@@ -189,12 +193,26 @@ export interface ChatRoomSummary {
   serviceName?: string;
   serviceNameFr?: string;
   serviceNameAr?: string;
+  urgency?: string;
+  requestStatus?: string;
+  quoteId?: string | null;
+  quoteStatus?: 'NONE' | 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'WITHDRAWN' | string;
+  estimatedPriceMinDzd?: number | string | null;
+  estimatedPriceMaxDzd?: number | string | null;
+  quoteMessage?: string | null;
+  isContactUnlocked?: boolean;
+  canSendMessage?: boolean;
+  canMakeOffer?: boolean;
+  messagesCount?: number;
+  unreadCount?: number;
   partner?: {
     id?: string;
     name?: string;
     phoneNumber?: string | null;
     avatarUrl?: string | null;
+    rating?: number | string | null;
     role?: UserRole | string;
+    isContactUnlocked?: boolean;
   };
   request?: {
     id?: string;
@@ -203,7 +221,33 @@ export interface ChatRoomSummary {
     status?: string;
   };
   lastMessage?: ChatMessageDto | null;
+  createdAt?: string;
   updatedAt?: string;
+}
+
+export interface ProQuoteItem {
+  id: string;
+  requestId: string;
+  proId: string;
+  estimatedPriceMinDzd: number | string;
+  estimatedPriceMaxDzd?: number | string | null;
+  message: string;
+  status: string;
+  leadCreditsPaid: number;
+  createdAt: string;
+  chatRoomId?: string | null;
+  messagesCount?: number;
+  unreadCount?: number;
+  request: {
+    id: string;
+    urgency: string;
+    status: string;
+    createdAt: string;
+    expiresAt: string;
+    service: ServiceSummary;
+    wilaya: WilayaSummary;
+    commune: CommuneSummary;
+  };
 }
 
 export interface ServiceRequestItem {
@@ -223,6 +267,7 @@ export interface ServiceRequestItem {
   review?: { id?: string; rating?: number; comment?: string } | null;
   createdAt?: string;
   distanceKm?: number;
+  existingChatRoomId?: string | null;
 }
 
 export interface CreateServiceRequestPayload {

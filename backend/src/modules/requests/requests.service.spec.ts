@@ -52,7 +52,11 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
     service: { slug: 'reparation-climatiseur' },
     wilaya: { code: 7 },
     commune: { id: 1 },
-    chatRooms: [{ id: 'room-1', proId: 'pro-profile-1' }],
+    chatRooms: [
+      { id: 'room-1', proId: 'pro-profile-1', _count: { messages: 2 } },
+      { id: 'room-2', proId: 'pro-profile-2', _count: { messages: 1 } },
+      { id: 'room-empty-pro3', proId: 'pro-profile-3', _count: { messages: 0 } },
+    ],
     quotes: [
       {
         id: 'quote-1',
@@ -116,7 +120,7 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
     expect(res.quotes[1].pro.user.phoneNumber).toBe('+213550222222');
   });
 
-  it('should only return the quoting pro own quote and hide customer name, avatar, phone, and address before acceptance', async () => {
+  it('should only return the quoting pro own quote, expose their own chatRoom, and hide customer PII before acceptance', async () => {
     prisma.serviceRequest.findUnique.mockResolvedValue(sampleRequest);
 
     const res: any = await service.getRequestById(sampleRequest.id, {
@@ -126,6 +130,7 @@ describe('RequestsService RBAC, Geo & Privacy Unit Tests', () => {
 
     expect(res.quotes).toHaveLength(1);
     expect(res.quotes[0].id).toBe('quote-1');
+    expect(res.chatRooms).toEqual([{ id: 'room-1', proId: 'pro-profile-1' }]);
     expect(res.customer.fullName).toBe('Client Eqdili');
     expect(res.customer.avatarUrl).toBeNull();
     expect(res.customer.phoneNumber).toBeNull();

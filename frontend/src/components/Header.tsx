@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { translations, Language, formatWilayaName } from '@/lib/translations';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
 import { useStoredUser } from '@/hooks/useStoredUser';
+import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 import { getFileUrl, clearAuthSession, fetchWilayas } from '@/lib/api';
 import { EqdiliMark } from './EqdiliMark';
 import AuthModal from './AuthModal';
@@ -22,6 +23,7 @@ import {
   ShieldAlert,
   Wrench,
   MapPin,
+  MessageSquare,
 } from 'lucide-react';
 
 export default function Header({ lang }: { lang: Language }) {
@@ -32,6 +34,20 @@ export default function Header({ lang }: { lang: Language }) {
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const currentUser = useStoredUser(true);
+  const segments = (pathname || '').split('/').filter(Boolean);
+  const subRoute = segments.slice(1).join('/');
+  const isChatRoute = subRoute === 'chat' || subRoute.startsWith('chat/');
+  const isWorkspaceShellRoute =
+    subRoute === 'pro' ||
+    subRoute.startsWith('pro/') ||
+    subRoute === 'admin' ||
+    subRoute.startsWith('admin/') ||
+    (isChatRoute && currentUser?.role === 'PRO');
+
+  const canUseChat =
+    !isWorkspaceShellRoute &&
+    (currentUser?.role === 'CUSTOMER' || currentUser?.role === 'PRO');
+  const unreadChatCount = useChatUnreadCount(Boolean(canUseChat));
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [prevPathname, setPrevPathname] = useState(pathname);
   if (prevPathname !== pathname) {
@@ -71,15 +87,8 @@ export default function Header({ lang }: { lang: Language }) {
     };
   }, [lang]);
 
-  // Pro and Admin routes use their own unified authenticated shell (ProShell / AdminShell)
-  const segments = (pathname || '').split('/').filter(Boolean);
-  const subRoute = segments.slice(1).join('/');
-  if (
-    subRoute === 'pro' ||
-    subRoute.startsWith('pro/') ||
-    subRoute === 'admin' ||
-    subRoute.startsWith('admin/')
-  ) {
+  // Pro and Admin routes (and Pro users inside /chat) use their own unified authenticated shell (ProShell / AdminShell)
+  if (isWorkspaceShellRoute) {
     return null;
   }
 
@@ -210,6 +219,18 @@ export default function Header({ lang }: { lang: Language }) {
                   <PlusCircle className="w-4 h-4 text-secondary" />
                   <span>{t.postNewRequest}</span>
                 </Link>
+                <Link
+                  href={`/${lang}/chat`}
+                  className="text-sm font-semibold text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center gap-1.5"
+                >
+                  <MessageSquare className="w-4 h-4 text-secondary" />
+                  <span>{t.messagesNav}</span>
+                  {unreadChatCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center">
+                      {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                    </span>
+                  )}
+                </Link>
               </>
             ) : currentUser?.role === 'PRO' ? (
               <>
@@ -219,6 +240,18 @@ export default function Header({ lang }: { lang: Language }) {
                 >
                   <Wrench className="w-4 h-4 text-secondary" />
                   <span>{t.chantiers}</span>
+                </Link>
+                <Link
+                  href={`/${lang}/chat`}
+                  className="text-sm font-semibold text-inkSecondary hover:text-tealPalm transition-colors py-2 min-h-[44px] flex items-center gap-1.5"
+                >
+                  <MessageSquare className="w-4 h-4 text-secondary" />
+                  <span>{t.messagesNav}</span>
+                  {unreadChatCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center">
+                      {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                    </span>
+                  )}
                 </Link>
                 <Link
                   href={`/${lang}/pro/wallet`}
@@ -376,14 +409,31 @@ export default function Header({ lang }: { lang: Language }) {
                       </Link>
 
                       {currentUser.role === 'CUSTOMER' && (
-                        <Link
-                          href={`/${lang}`}
-                          onClick={() => setUserMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
-                        >
-                          <ClipboardList className="w-4 h-4 text-secondary" />
-                          <span>{t.myRequests}</span>
-                        </Link>
+                        <>
+                          <Link
+                            href={`/${lang}`}
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
+                          >
+                            <ClipboardList className="w-4 h-4 text-secondary" />
+                            <span>{t.myRequests}</span>
+                          </Link>
+                          <Link
+                            href={`/${lang}/chat`}
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center justify-between px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <MessageSquare className="w-4 h-4 text-secondary" />
+                              <span>{t.messagesNav}</span>
+                            </span>
+                            {unreadChatCount > 0 && (
+                              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center">
+                                {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                              </span>
+                            )}
+                          </Link>
+                        </>
                       )}
 
                       {currentUser.role === 'PRO' && (
@@ -395,6 +445,21 @@ export default function Header({ lang }: { lang: Language }) {
                           >
                             <Wrench className="w-4 h-4 text-secondary" />
                             <span>{t.clientLeadsBoard}</span>
+                          </Link>
+                          <Link
+                            href={`/${lang}/chat`}
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center justify-between px-4 py-2.5 text-xs font-semibold text-inkPrimary hover:bg-sandLight transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <MessageSquare className="w-4 h-4 text-secondary" />
+                              <span>{t.messagesNav}</span>
+                            </span>
+                            {unreadChatCount > 0 && (
+                              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center">
+                                {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                              </span>
+                            )}
                           </Link>
                           <Link
                             href={`/${lang}/pro/wallet`}

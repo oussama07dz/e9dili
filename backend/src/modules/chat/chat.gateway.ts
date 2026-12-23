@@ -9,10 +9,12 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
-import { ChatService } from './chat.service';
+import { ChatService, SavedMessageDispatch } from './chat.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { PrismaService } from '../../database/prisma.service';
 import { computePasswordVersion, getJwtSecret, isOriginAllowed } from '../../common/utils/env.util';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @WebSocketGateway({
   cors: {
@@ -35,6 +37,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   /**
    * Handle incoming socket connection with JWT authentication + active account check.
+   * Joins a personal user channel `user:<id>` so live inbox and badge events arrive
+   * even when the user is not inside a specific chat room.
    */
   async handleConnection(client: Socket) {
     try {
@@ -65,13 +69,58 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       client.data.user = payload;
+      client.join(`user:${payload.sub}`);
     } catch {
       client.disconnect();
     }
   }
 
-  handleDisconnect(client: Socket) {
+  handleDisconnect(_client: Socket) {
     // Socket disconnected cleanly
+  }
+
+  /**
+   * Emit role-safe message payloads directly to each participant's personal channel
+   * so unaccepted customer PII never leaks over a shared room broadcast.
+   */
+  async emitNewMessage(dispatch: SavedMessageDispatch) {
+    if (!this.server) return;
+    this.server.to(`user:${dispatch.customerUserId}`).emit('new_message', dispatch.customerMessage);
+    this.server.to(`user:${dispatch.proUserId}`).emit('new_message', dispatch.proMessage);
+    await this.notifyRoomStateChange(dispatch.roomId);
+  }
+
+  /**
+   * Emit read receipts to the room and refresh unread counts on participant channels.
+   */
+  async emitRoomRead(roomId: string, readerId: string, updatedCount: number) {
+    if (!this.server) return;
+    this.server.to(roomId).emit('messages_read', {
+      roomId,
+      readerId,
+      updatedCount,
+    });
+    await this.notifyRoomStateChange(roomId);
+  }
+
+  /**
+   * Broadcast role-safe room summaries (status changes, offers, accept/decline locks,
+   * unread count updates) to both participants' personal channels.
+   */
+  async notifyRoomStateChange(roomId: string) {
+    if (!this.server || !UUID_REGEX.test(roomId)) return;
+    try {
+      const data = await this.chatService.getRoomParticipantsAndSummaries(roomId);
+      if (!data) return;
+
+      // Never push empty 0-message draft rooms to customers.
+      if (data.messagesCount > 0) {
+        this.server.to(`user:${data.customerUserId}`).emit('room_updated', data.customerRoom);
+      }
+      this.server.to(`user:${data.proUserId}`).emit('room_updated', data.proRoom);
+    } catch {
+      // Non-fatal real-time notification failure
+    }
   }
 
   /**
@@ -83,7 +132,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { roomId: string },
   ) {
     const user = client.data.user;
-    if (!user || !data.roomId) return { error: 'Unauthorized or missing roomId' };
+    if (!user || !data?.roomId || !UUID_REGEX.test(data.roomId)) {
+      return { error: 'Unauthorized or invalid roomId' };
+    }
 
     try {
       await this.chatService.verifyParticipant(data.roomId, user.sub);
@@ -108,14 +159,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { roomId: string },
   ) {
-    if (data.roomId) {
+    if (data?.roomId) {
       client.leave(data.roomId);
     }
     return { success: true };
   }
 
   /**
-   * Dispatch a real-time message with persistence and room broadcast.
+   * Dispatch a real-time message with persistence, privacy masking, and ack callback.
    */
   @SubscribeMessage('send_message')
   async handleSendMessage(
@@ -124,14 +175,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const user = client.data.user;
     if (!user) return { error: 'Unauthorized' };
+    if (!dto?.roomId || !UUID_REGEX.test(dto.roomId)) {
+      return { error: 'Invalid roomId' };
+    }
 
     try {
-      const savedMessage = await this.chatService.saveMessage(user.sub, dto);
-
-      // Broadcast to both participants in the room
-      this.server.to(dto.roomId).emit('new_message', savedMessage);
-
-      return { success: true, message: savedMessage };
+      const dispatch = await this.chatService.saveMessageWithDispatch(user.sub, dto);
+      await this.emitNewMessage(dispatch);
+      return { success: true, message: dispatch.message };
     } catch (err: any) {
       return { error: err.message };
     }
@@ -146,13 +197,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { roomId: string; isTyping: boolean },
   ) {
     const user = client.data.user;
-    if (!user || !data.roomId || !client.rooms.has(data.roomId)) return;
+    if (!user || !data?.roomId || !UUID_REGEX.test(data.roomId) || !client.rooms.has(data.roomId)) {
+      return;
+    }
 
-    // Broadcast only to other room members (not back to the sender)
     client.to(data.roomId).emit('user_typing', {
       roomId: data.roomId,
       userId: user.sub,
-      isTyping: data.isTyping,
+      isTyping: Boolean(data.isTyping),
     });
   }
 
@@ -165,18 +217,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { roomId: string },
   ) {
     const user = client.data.user;
-    if (!user || !data.roomId) return;
+    if (!user || !data?.roomId || !UUID_REGEX.test(data.roomId)) return;
 
     try {
       const result = await this.chatService.markMessagesAsRead(data.roomId, user.sub);
-
-      this.server.to(data.roomId).emit('messages_read', {
-        roomId: data.roomId,
-        readerId: user.sub,
-        updatedCount: result.updatedCount,
-      });
-
-      return { success: true, ...result };
+      await this.emitRoomRead(data.roomId, user.sub, result.updatedCount);
+      return { success: true, updatedCount: result.updatedCount };
     } catch (err: any) {
       return { error: err.message };
     }

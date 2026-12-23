@@ -16,6 +16,7 @@ import {
 import {
   fetchRequestDetails,
   acceptQuote,
+  declineQuote,
   completeServiceRequest,
   submitReview,
   getFileUrl,
@@ -41,8 +42,9 @@ function RequestDetailsContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Quote Acceptance State
+  // Quote Acceptance / Decline State
   const [acceptingQuoteId, setAcceptingQuoteId] = useState<string | null>(null);
+  const [decliningQuoteId, setDecliningQuoteId] = useState<string | null>(null);
   const [acceptedPhone, setAcceptedPhone] = useState<string | null>(null);
   const [completingRequest, setCompletingRequest] = useState(false);
 
@@ -181,6 +183,28 @@ function RequestDetailsContent() {
       );
     } finally {
       setAcceptingQuoteId(null);
+    }
+  };
+
+  const handleDeclineQuote = async (quoteId: string) => {
+    const token = localStorage.getItem('eqdili_token');
+    if (!token) {
+      router.push(`/${lang}/auth/login?redirect=/${lang}/request/track/${requestId}`);
+      return;
+    }
+
+    if (!confirm(t.chatDeclineConfirm)) {
+      return;
+    }
+
+    setDecliningQuoteId(quoteId);
+    try {
+      await declineQuote(quoteId, token);
+      loadData();
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, 'Failed to decline quote'));
+    } finally {
+      setDecliningQuoteId(null);
     }
   };
 
@@ -380,10 +404,10 @@ function RequestDetailsContent() {
                   ? 'تم قبول العرض وكشف بيانات الاتصال المباشر بينك وبين الحرفي.'
                   : 'Devis accepté. Les coordonnées directes sont maintenant débloquées.'
                 : lang === 'ar'
-                ? 'رقم هاتفك وأرقام الحرفيين تبقى مخفية حتى تقبل أحد العروض.'
+                ? 'يمكنك التفاوض عبر المحادثة (نص، صور، صوت) قبل القبول — رقم الهاتف يبقى مخفياً حتى تقبل أحد العروض.'
                 : lang === 'fr'
-                ? 'Votre numéro et ceux des artisans restent masqués jusqu’à acceptation d’un devis.'
-                : 'Your phone number and artisan numbers remain hidden until you accept a quote.'}
+                ? 'Négociez par chat (texte, photos, audio) avant d’accepter — votre numéro reste masqué jusqu’à acceptation.'
+                : 'Negotiate via chat (text, photos, voice) before accepting — phone numbers remain hidden until you accept a quote.'}
             </p>
           </div>
 
@@ -540,6 +564,8 @@ function RequestDetailsContent() {
           ) : (
             quotes.map((quote) => {
               const isAccepted = quote.status === 'ACCEPTED';
+              const isDeclined = quote.status === 'DECLINED' || quote.status === 'WITHDRAWN';
+              const quoteChatRoom = request.chatRooms?.find((r) => r.proId === quote.proId) || null;
               const artisanName =
                 quote.pro?.businessName ||
                 quote.pro?.user?.fullName ||
@@ -549,13 +575,17 @@ function RequestDetailsContent() {
                 <article
                   key={quote.id}
                   className={`bg-surface-container-lowest rounded-xl p-4 sm:p-5 border shadow-sm space-y-3 transition-all ${
-                    isAccepted ? 'border-secondary ring-2 ring-secondary/30' : 'border-border-subtle'
+                    isAccepted
+                      ? 'border-secondary ring-2 ring-secondary/30'
+                      : isDeclined
+                      ? 'border-border-subtle opacity-80'
+                      : 'border-border-subtle'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-base font-bold text-primary">{artisanName}</h3>
-                      <div className="flex items-center gap-2 mt-1">
+                      <div className="flex items-center gap-2 mt-1 flex-wrap">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-bg text-on-tertiary-fixed-variant text-[11px] font-semibold">
                           <span
                             className="material-symbols-outlined text-[14px] text-amber-star"
@@ -565,6 +595,11 @@ function RequestDetailsContent() {
                           </span>
                           <span>{lang === 'ar' ? 'حرفي موثق' : t.verified}</span>
                         </span>
+                        {isDeclined && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-error-container text-on-error-container text-[11px] font-semibold">
+                            {t.chatOfferDeclinedBadge}
+                          </span>
+                        )}
                         {(quote.pro?.ratingAvg ?? 0) > 0 && (
                           <span className="text-xs font-semibold text-text-secondary">
                             ★ {Number(quote.pro?.ratingAvg ?? 0).toFixed(1)}
@@ -586,7 +621,7 @@ function RequestDetailsContent() {
                     </p>
                   )}
 
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     {isAccepted ? (
                       acceptedChatRoom && currentUserRole === 'CUSTOMER' ? (
                         <Link
@@ -608,23 +643,44 @@ function RequestDetailsContent() {
                       )
                     ) : (
                       <>
-                        {!acceptedQuote && currentUserRole === 'CUSTOMER' && (
-                          <button
-                            type="button"
-                            disabled={acceptingQuoteId === quote.id}
-                            onClick={() => handleAcceptQuote(quote.id)}
-                            className="flex-1 min-h-[48px] rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+                        {quoteChatRoom && currentUserRole === 'CUSTOMER' && (
+                          <Link
+                            href={`/${lang}/chat/${quoteChatRoom.id}`}
+                            className="min-h-[46px] px-4 rounded-lg border-[1.5px] border-primary-container text-primary-container hover:bg-surface-tint-teal text-sm font-semibold flex items-center justify-center gap-1.5"
                           >
-                            <span>
-                              {acceptingQuoteId === quote.id
-                                ? t.loading
-                                : lang === 'ar'
-                                ? 'اقبل العرض'
-                                : lang === 'fr'
-                                ? 'Accepter le devis'
-                                : 'Accept Quote'}
-                            </span>
-                          </button>
+                            <span className="material-symbols-outlined text-[18px]">chat</span>
+                            <span>{t.chat}</span>
+                          </Link>
+                        )}
+                        {!acceptedQuote && !isDeclined && currentUserRole === 'CUSTOMER' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={decliningQuoteId === quote.id}
+                              onClick={() => handleDeclineQuote(quote.id)}
+                              className="min-h-[46px] px-4 rounded-lg border border-error/40 text-error hover:bg-error-container/40 text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            >
+                              <span>
+                                {decliningQuoteId === quote.id ? '...' : t.chatDeclineOffer}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={acceptingQuoteId === quote.id}
+                              onClick={() => handleAcceptQuote(quote.id)}
+                              className="flex-1 min-w-[140px] min-h-[46px] rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+                            >
+                              <span>
+                                {acceptingQuoteId === quote.id
+                                  ? t.loading
+                                  : lang === 'ar'
+                                  ? 'اقبل العرض'
+                                  : lang === 'fr'
+                                  ? 'Accepter le devis'
+                                  : 'Accept Quote'}
+                              </span>
+                            </button>
+                          </>
                         )}
                       </>
                     )}

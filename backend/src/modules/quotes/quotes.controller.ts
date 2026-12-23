@@ -46,6 +46,14 @@ export class QuotesController {
     return this.quotesService.submitQuote(proUserId, dto);
   }
 
+  @Get('my')
+  @Roles(UserRole.PRO)
+  @ApiOperation({ summary: 'Get all quotes submitted by the authenticated artisan with chat links' })
+  @ApiResponse({ status: 200, description: 'List of artisan quotes with room IDs and unread counts' })
+  async getMyQuotes(@CurrentUser('id') proUserId: string) {
+    return this.quotesService.getMyQuotes(proUserId);
+  }
+
   @Get('request/:requestId')
   @ApiOperation({ summary: 'Get quotes received for a specific service request' })
   @ApiParam({ name: 'requestId', description: 'Service Request UUID' })
@@ -71,5 +79,21 @@ export class QuotesController {
     @CurrentUser('id') customerUserId: string,
   ) {
     return this.quotesService.acceptQuote(quoteId, customerUserId);
+  }
+
+  @Post(':id/decline')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({
+    summary: 'Customer declines an artisan quote',
+    description:
+      'Marks the quote as DECLINED and permanently blocks the artisan from sending further messages in that chat room.',
+  })
+  @ApiParam({ name: 'id', description: 'Quote UUID' })
+  @ApiResponse({ status: 200, description: 'Quote declined and chat locked' })
+  async declineQuote(
+    @Param('id', new ParseUUIDPipe()) quoteId: string,
+    @CurrentUser('id') customerUserId: string,
+  ) {
+    return this.quotesService.declineQuote(quoteId, customerUserId);
   }
 }

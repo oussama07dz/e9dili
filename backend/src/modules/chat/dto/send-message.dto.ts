@@ -1,4 +1,4 @@
-import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SendMessageDto {
@@ -10,22 +10,24 @@ export class SendMessageDto {
   @ApiPropertyOptional({ example: 'Bonjour, je suis disponible à 14h pour le diagnostic.' })
   @IsOptional()
   @IsString()
+  @MaxLength(4000)
   content?: string;
 
   @ApiPropertyOptional({
-    example: 'https://avzkklypexdfmxmovbxp.supabase.co/storage/v1/object/public/eqdili-media/attachments/photo.jpg',
-    description: 'Supabase object storage URL for photo, voice note, or Devis PDF',
+    example: 'https://avzkklypexdfmxmovbxp.supabase.co/storage/v1/object/public/eqdili-media/images/photo.jpg',
+    description: 'Uploaded URL for image or voice note attachment',
   })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   attachmentUrl?: string;
 
   @ApiPropertyOptional({
     example: 'IMAGE',
-    description: 'Attachment type: IMAGE, VOICE_NOTE, or DEVIS_PDF',
+    description: 'Attachment type: IMAGE or VOICE_NOTE',
   })
   @IsOptional()
   @IsString()
-  @IsIn(['IMAGE', 'VOICE_NOTE', 'DEVIS_PDF'])
+  @IsIn(['IMAGE', 'VOICE_NOTE'])
   attachmentType?: string;
 }

@@ -14,8 +14,8 @@ export class SendMessageBodyDto {
   @MaxLength(500)
   attachmentUrl?: string;
 
-  @ApiPropertyOptional({ enum: ['IMAGE', 'VOICE_NOTE', 'DEVIS_PDF'] })
+  @ApiPropertyOptional({ enum: ['IMAGE', 'VOICE_NOTE'] })
   @IsOptional()
-  @IsIn(['IMAGE', 'VOICE_NOTE', 'DEVIS_PDF'])
+  @IsIn(['IMAGE', 'VOICE_NOTE'])
   attachmentType?: string;
 }

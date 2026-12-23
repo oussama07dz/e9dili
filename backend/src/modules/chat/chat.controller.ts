@@ -18,7 +18,9 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { ChatService } from './chat.service';
+import { ChatGateway } from './chat.gateway';
 import { SendMessageBodyDto } from './dto/send-message-body.dto';
+import { CreateRoomDto } from './dto/create-room.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
@@ -27,13 +29,48 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ChatController {
-  constructor(private readonly chatService: ChatService) {}
+  constructor(
+    private readonly chatService: ChatService,
+    private readonly chatGateway: ChatGateway,
+  ) {}
+
+  @Post('rooms')
+  @ApiOperation({
+    summary: 'Initiate or retrieve a chat room for a service request',
+    description:
+      'Approved matching artisans may open a pre-offer chat room to send the first message. Customers can only open an existing room started by the artisan.',
+  })
+  @ApiResponse({ status: 201, description: 'Chat room metadata (privacy-safe)' })
+  async createOrGetRoom(
+    @CurrentUser('id') userId: string,
+    @Body() dto: CreateRoomDto,
+  ) {
+    return this.chatService.initiateOrGetRoom(userId, dto);
+  }
 
   @Get('rooms')
   @ApiOperation({ summary: 'Get all active chat rooms for current user (customer or artisan)' })
-  @ApiResponse({ status: 200, description: 'List of chat rooms with last message and partner details' })
+  @ApiResponse({ status: 200, description: 'List of chat rooms with last message, unread count, and partner details' })
   async getRooms(@CurrentUser('id') userId: string) {
     return this.chatService.getUserRooms(userId);
+  }
+
+  @Get('unread-count')
+  @ApiOperation({ summary: 'Get total unread chat messages count for current user' })
+  @ApiResponse({ status: 200, description: 'Total unread count' })
+  async getUnreadCount(@CurrentUser('id') userId: string) {
+    return this.chatService.getTotalUnreadCount(userId);
+  }
+
+  @Get('rooms/:roomId')
+  @ApiOperation({ summary: 'Get privacy-safe metadata for a single chat room' })
+  @ApiParam({ name: 'roomId', description: 'Chat Room UUID' })
+  @ApiResponse({ status: 200, description: 'Room summary with quote status and permissions' })
+  async getRoomById(
+    @Param('roomId', new ParseUUIDPipe()) roomId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.chatService.getRoomById(roomId, userId);
   }
 
   @Get('rooms/:roomId/messages')
@@ -55,7 +92,7 @@ export class ChatController {
   }
 
   @Post('rooms/:roomId/messages')
-  @ApiOperation({ summary: 'Send a message via HTTP REST (with optional media attachment)' })
+  @ApiOperation({ summary: 'Send a message via HTTP REST (with optional image or voice memo attachment)' })
   @ApiParam({ name: 'roomId', description: 'Chat Room UUID' })
   @ApiResponse({ status: 201, description: 'Message sent and persisted' })
   async sendMessage(
@@ -63,12 +100,14 @@ export class ChatController {
     @CurrentUser('id') userId: string,
     @Body() body: SendMessageBodyDto,
   ) {
-    return this.chatService.saveMessage(userId, {
+    const dispatch = await this.chatService.saveMessageWithDispatch(userId, {
       roomId,
       content: body.content,
       attachmentUrl: body.attachmentUrl,
       attachmentType: body.attachmentType,
     });
+    await this.chatGateway.emitNewMessage(dispatch);
+    return dispatch.message;
   }
 
   @Patch('rooms/:roomId/read')
@@ -79,6 +118,8 @@ export class ChatController {
     @Param('roomId', new ParseUUIDPipe()) roomId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.chatService.markMessagesAsRead(roomId, userId);
+    const result = await this.chatService.markMessagesAsRead(roomId, userId);
+    await this.chatGateway.emitRoomRead(roomId, userId, result.updatedCount);
+    return { updatedCount: result.updatedCount };
   }
 }

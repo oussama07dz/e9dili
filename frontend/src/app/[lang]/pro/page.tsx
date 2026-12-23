@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   translations,
   Language,
@@ -15,6 +15,8 @@ import {
 } from '@/lib/translations';
 import {
   fetchProLeads,
+  fetchMyQuotes,
+  ensureChatRoom,
   submitQuote,
   fetchKycStatus,
   submitKyc,
@@ -25,6 +27,7 @@ import {
 import {
   KycStatusInfo,
   ProProfileSummary,
+  ProQuoteItem,
   ServiceRequestItem,
   getErrorMessage,
 } from '@/lib/types';
@@ -32,13 +35,19 @@ import ProShell from '@/components/ProShell';
 
 function ProPortalContent() {
   const params = useParams();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const rawLang = params?.lang as string;
   const lang: Language = resolveLanguage(rawLang);
   const t = translations[lang] || translations.ar;
   const notice = searchParams?.get('notice');
 
+  const [activeTab, setActiveTab] = useState<'leads' | 'quotes'>('leads');
   const [leads, setLeads] = useState<ServiceRequestItem[]>([]);
+  const [myQuotes, setMyQuotes] = useState<ProQuoteItem[]>([]);
+  const [quotesLoading, setQuotesLoading] = useState(false);
+  const [startingChatLeadId, setStartingChatLeadId] = useState<string | null>(null);
+  const [lastQuoteRoomId, setLastQuoteRoomId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [proProfile, setProProfile] = useState<ProProfileSummary | null>(null);
   const [kycInfo, setKycInfo] = useState<KycStatusInfo | null>(null);
@@ -102,20 +111,55 @@ function ProPortalContent() {
       .finally(() => setLoading(false));
   }, []);
 
+  const fetchMyQuotesData = useCallback(() => {
+    const token = localStorage.getItem('eqdili_token');
+    if (!token) return;
+    fetchMyQuotes(token)
+      .then((data: ProQuoteItem[]) => {
+        if (Array.isArray(data)) setMyQuotes(data);
+      })
+      .catch(() => {})
+      .finally(() => setQuotesLoading(false));
+  }, []);
+
   const loadLeads = useCallback(() => {
     setLoading(true);
+    setQuotesLoading(true);
     fetchLeadsData();
-  }, [fetchLeadsData]);
+    fetchMyQuotesData();
+  }, [fetchLeadsData, fetchMyQuotesData]);
 
   useEffect(() => {
     loadProfileAndKyc();
     fetchLeadsData();
-  }, [fetchLeadsData]);
+    fetchMyQuotesData();
+  }, [fetchLeadsData, fetchMyQuotesData]);
+
+  const handleMessageClient = async (requestId: string, existingRoomId?: string | null) => {
+    if (existingRoomId) {
+      router.push(`/${lang}/chat/${existingRoomId}`);
+      return;
+    }
+    const token = localStorage.getItem('eqdili_token');
+    if (!token) return;
+    setStartingChatLeadId(requestId);
+    try {
+      const room = (await ensureChatRoom({ requestId }, token)) as { id?: string };
+      if (room?.id) {
+        router.push(`/${lang}/chat/${room.id}`);
+      }
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, 'Failed to start chat'));
+    } finally {
+      setStartingChatLeadId(null);
+    }
+  };
 
   const handleSelectLead = (lead: ServiceRequestItem, openMobile = false) => {
     setSelectedLead(lead);
     setQuoteError(null);
     setQuoteSuccessMsg(null);
+    setLastQuoteRoomId(null);
     setConfirmSpend(false);
     setQuotePrice(String(lead.estimatedPrice || 2500));
     if (openMobile) setMobileSheetOpen(true);
@@ -138,15 +182,13 @@ function ProPortalContent() {
           : `${quoteDuration}`,
       };
 
-      await submitQuote(payload, token);
+      const submitted = (await submitQuote(payload, token)) as { chatRoomId?: string | null };
       setQuoteSuccessMsg(t.quoteSubmittedSuccess);
+      setLastQuoteRoomId(submitted?.chatRoomId || null);
       setConfirmSpend(false);
       setQuoteNote('');
       loadLeads();
       loadProfileAndKyc();
-      setTimeout(() => {
-        setMobileSheetOpen(false);
-      }, 1400);
     } catch (err: unknown) {
       setQuoteError(
         getErrorMessage(
@@ -326,7 +368,7 @@ function ProPortalContent() {
             <input
               id="quote-price"
               type="number"
-              min={100}
+              min={500}
               required
               value={quotePrice}
               onChange={(e) => setQuotePrice(e.target.value)}
@@ -458,8 +500,17 @@ function ProPortalContent() {
         )}
 
         {quoteSuccessMsg && (
-          <div className="p-2.5 rounded-lg bg-secondary-container/60 text-secondary text-xs font-bold text-center">
-            {quoteSuccessMsg}
+          <div className="p-3 rounded-lg bg-secondary-container/60 text-secondary text-xs font-bold text-center space-y-2">
+            <p>{quoteSuccessMsg}</p>
+            {lastQuoteRoomId && (
+              <Link
+                href={`/${lang}/chat/${lastQuoteRoomId}`}
+                className="inline-flex min-h-[36px] px-4 rounded-lg bg-primary-container text-on-primary text-xs font-bold items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[16px]">chat</span>
+                <span>{t.chatContinueChat}</span>
+              </Link>
+            )}
           </div>
         )}
 
@@ -548,30 +599,62 @@ function ProPortalContent() {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Primary Feed */}
           <section className="xl:col-span-8 space-y-5">
-            {/* Heading & Compact Filter Bar */}
+            {/* Heading & Tabs */}
             <div className="bg-surface-container-lowest rounded-xl p-5 elevation-1 space-y-4">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-primary">
-                  {proProfile?.wilaya
-                    ? lang === 'ar'
-                      ? `طلبات الزبائن في ${formatWilayaName(proProfile.wilaya, lang)}`
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-bold text-primary">
+                    {proProfile?.wilaya
+                      ? lang === 'ar'
+                        ? `طلبات الزبائن في ${formatWilayaName(proProfile.wilaya, lang)}`
+                        : lang === 'fr'
+                        ? `Demandes clients — ${formatWilayaName(proProfile.wilaya, lang)}`
+                        : `Customer Requests in ${formatWilayaName(proProfile.wilaya, lang)}`
+                      : lang === 'ar'
+                      ? 'فرص العمل المتاحة'
                       : lang === 'fr'
-                      ? `Demandes clients — ${formatWilayaName(proProfile.wilaya, lang)}`
-                      : `Customer Requests in ${formatWilayaName(proProfile.wilaya, lang)}`
-                    : lang === 'ar'
-                    ? 'فرص العمل المتاحة'
-                    : lang === 'fr'
-                    ? 'Demandes clients récentes'
-                    : 'Recent Customer Requests'}
-                </h1>
-                <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
-                  {lang === 'ar'
-                    ? 'طلبات الزبائن القريبة من نطاق عملك'
-                    : t.proLeadsSub}
-                </p>
+                      ? 'Demandes clients récentes'
+                      : 'Recent Customer Requests'}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
+                    {lang === 'ar'
+                      ? 'طلبات الزبائن القريبة من نطاق عملك'
+                      : t.proLeadsSub}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-surface-subtle p-1 rounded-xl shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('leads')}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      activeTab === 'leads'
+                        ? 'bg-surface-container-lowest text-primary shadow-xs'
+                        : 'text-text-secondary hover:text-primary'
+                    }`}
+                  >
+                    {t.chatTabNewLeads} ({filteredLeads.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('quotes');
+                      setQuotesLoading(true);
+                      fetchMyQuotesData();
+                    }}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      activeTab === 'quotes'
+                        ? 'bg-surface-container-lowest text-primary shadow-xs'
+                        : 'text-text-secondary hover:text-primary'
+                    }`}
+                  >
+                    {t.chatTabMyQuotes} ({myQuotes.length})
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border-subtle">
+              {activeTab === 'leads' && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border-subtle">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -615,10 +698,88 @@ function ProPortalContent() {
                   ))}
                 </select>
               </div>
+              )}
             </div>
 
-            {/* Lead Cards List */}
-            {loading ? (
+            {activeTab === 'quotes' ? (
+              quotesLoading ? (
+                <div className="bg-surface-container-lowest rounded-xl p-8 elevation-1 text-center">
+                  <div className="w-8 h-8 border-4 border-primary-container border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                  <p className="text-xs text-text-secondary">{t.loading}</p>
+                </div>
+              ) : myQuotes.length === 0 ? (
+                <div className="bg-surface-container-lowest rounded-xl p-8 elevation-1 text-center space-y-3">
+                  <span className="material-symbols-outlined text-[40px] text-secondary">chat_bubble_outline</span>
+                  <h2 className="text-base font-bold text-primary">{t.chatNoQuotesYet}</h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('leads')}
+                    className="inline-flex min-h-[42px] px-5 rounded-lg bg-primary-container text-on-primary text-xs font-bold items-center cursor-pointer"
+                  >
+                    {t.chatBrowseLeads}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {myQuotes.map((q) => {
+                    const badgeClass =
+                      q.status === 'ACCEPTED'
+                        ? 'bg-secondary-container text-on-secondary-container'
+                        : q.status === 'DECLINED' || q.status === 'WITHDRAWN'
+                        ? 'bg-error-container text-on-error-container'
+                        : 'bg-amber-bg text-on-tertiary-fixed-variant';
+                    const badgeLabel =
+                      q.status === 'ACCEPTED'
+                        ? t.chatOfferAcceptedBadge
+                        : q.status === 'DECLINED' || q.status === 'WITHDRAWN'
+                        ? t.chatOfferDeclinedBadge
+                        : t.chatFilterOfferSent;
+
+                    return (
+                      <article
+                        key={q.id}
+                        className="bg-surface-container-lowest rounded-xl p-5 elevation-1 border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badgeClass}`}>
+                              {badgeLabel}
+                            </span>
+                            {(q.unreadCount || 0) > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold">
+                                {q.unreadCount} {t.chatFilterUnread}
+                              </span>
+                            )}
+                          </div>
+                          <h2 className="text-base font-bold text-primary truncate">
+                            {formatServiceName(q.request?.service, lang)}
+                          </h2>
+                          <p className="text-xs text-text-secondary">
+                            {formatCommuneName(q.request?.commune, lang)} •{' '}
+                            <span className="font-bold text-primary-container">
+                              {Number(q.estimatedPriceMinDzd || 0).toLocaleString()} {t.dzdCurrency}
+                            </span>
+                          </p>
+                          {q.message && (
+                            <p className="text-xs text-text-tertiary line-clamp-1">{q.message}</p>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={startingChatLeadId === q.requestId}
+                          onClick={() => void handleMessageClient(q.requestId, q.chatRoomId)}
+                          className="min-h-[42px] px-4 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">chat</span>
+                          <span>{t.chatContinueChat}</span>
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+              )
+            ) : loading ? (
               <div className="space-y-4">
                 {[1, 2].map((i) => (
                   <div key={i} className="bg-surface-container-lowest rounded-xl p-6 elevation-1 animate-pulse space-y-3">
@@ -811,7 +972,21 @@ function ProPortalContent() {
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-end">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={startingChatLeadId === lead.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleMessageClient(lead.id, lead.existingChatRoomId);
+                          }}
+                          className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-lg border-[1.5px] border-primary-container text-primary-container hover:bg-surface-tint-teal text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">chat</span>
+                          <span>
+                            {lead.existingChatRoomId ? t.chatContinueChat : t.chatMessageClient}
+                          </span>
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {

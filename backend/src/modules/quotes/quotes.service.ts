@@ -4,10 +4,12 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateQuoteDto } from './dto/create-quote.dto';
 import { assertDocumentOwnedBy } from '../uploads/uploads.service';
+import { ChatGateway } from '../chat/chat.gateway';
 import {
   RequestStatus,
   QuoteStatus,
@@ -17,7 +19,10 @@ import {
 
 @Injectable()
 export class QuotesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private chatGateway?: ChatGateway,
+  ) {}
 
   /**
    * Pro submits a quotation for a service request.
@@ -237,13 +242,154 @@ export class QuotesService {
         );
       }
 
+      // 6e. Ensure a ChatRoom exists for (requestId, proId) and seed the 1st message
+      // if the artisan used the quick-quote form without chatting first.
+      let chatRoomId: string | null = null;
+      let seededMessageId: string | null = null;
+      if (typeof tx.chatRoom?.upsert === 'function') {
+        const room = await tx.chatRoom.upsert({
+          where: {
+            requestId_proId: {
+              requestId: dto.requestId,
+              proId: pro.id,
+            },
+          },
+          update: {},
+          create: {
+            requestId: dto.requestId,
+            proId: pro.id,
+          },
+        });
+        chatRoomId = room?.id ?? null;
+
+        if (
+          chatRoomId &&
+          typeof tx.chatMessage?.count === 'function' &&
+          typeof tx.chatMessage?.create === 'function'
+        ) {
+          const existingCount = await tx.chatMessage.count({
+            where: { roomId: chatRoomId },
+          });
+          if (existingCount === 0) {
+            const seeded = await tx.chatMessage.create({
+              data: {
+                roomId: chatRoomId,
+                senderId: proUserId,
+                content: dto.message.trim(),
+                isRead: false,
+              },
+            });
+            seededMessageId = seeded?.id ?? null;
+          }
+        }
+      }
+
       return {
         quote,
         remainingCredits: updatedPro?.walletBalanceCredits ?? pro.walletBalanceCredits - leadCostCredits,
+        chatRoomId,
+        seededMessageId,
       };
     });
 
-    return result;
+    if (result.chatRoomId && this.chatGateway) {
+      await this.chatGateway.notifyRoomStateChange(result.chatRoomId).catch(() => {});
+    }
+
+    return {
+      quote: result.quote,
+      remainingCredits: result.remainingCredits,
+      chatRoomId: result.chatRoomId,
+    };
+  }
+
+  /**
+   * Get all quotes submitted by the authenticated artisan along with chatRoomId
+   * and unread message counts. Never exposes customer PII before acceptance.
+   */
+  async getMyQuotes(proUserId: string) {
+    const pro = await this.prisma.proProfile.findUnique({
+      where: { userId: proUserId },
+      select: { id: true },
+    });
+
+    if (!pro) {
+      throw new ForbiddenException('Only registered artisans can view their submitted quotes');
+    }
+
+    const quotes = await this.prisma.quote.findMany({
+      where: { proId: pro.id },
+      include: {
+        request: {
+          select: {
+            id: true,
+            urgency: true,
+            status: true,
+            createdAt: true,
+            expiresAt: true,
+            service: { select: { id: true, slug: true, nameFr: true, nameAr: true } },
+            wilaya: { select: { code: true, nameFr: true, nameAr: true } },
+            commune: { select: { id: true, nameFr: true, nameAr: true } },
+            chatRooms: {
+              where: { proId: pro.id },
+              select: {
+                id: true,
+                _count: { select: { messages: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const roomIds = quotes
+      .map((q) => q.request.chatRooms[0]?.id)
+      .filter((id): id is string => Boolean(id));
+
+    const unreadMap = new Map<string, number>();
+    if (roomIds.length > 0 && typeof this.prisma.chatMessage?.groupBy === 'function') {
+      const grouped = await this.prisma.chatMessage.groupBy({
+        by: ['roomId'],
+        where: {
+          roomId: { in: roomIds },
+          senderId: { not: proUserId },
+          isRead: false,
+        },
+        _count: { _all: true },
+      });
+      for (const row of grouped) {
+        unreadMap.set(row.roomId, row._count._all);
+      }
+    }
+
+    return quotes.map((q) => {
+      const room = q.request.chatRooms[0] || null;
+      return {
+        id: q.id,
+        requestId: q.requestId,
+        proId: q.proId,
+        estimatedPriceMinDzd: q.estimatedPriceMinDzd,
+        estimatedPriceMaxDzd: q.estimatedPriceMaxDzd,
+        message: q.message,
+        status: q.status,
+        leadCreditsPaid: q.leadCreditsPaid,
+        createdAt: q.createdAt,
+        chatRoomId: room?.id || null,
+        messagesCount: room?._count?.messages ?? 0,
+        unreadCount: room ? unreadMap.get(room.id) || 0 : 0,
+        request: {
+          id: q.request.id,
+          urgency: q.request.urgency,
+          status: q.request.status,
+          createdAt: q.request.createdAt,
+          expiresAt: q.request.expiresAt,
+          service: q.request.service,
+          wilaya: q.request.wilaya,
+          commune: q.request.commune,
+        },
+      };
+    });
   }
 
   /**
@@ -346,6 +492,7 @@ export class QuotesService {
     }
 
     // Atomic locked acceptance transaction (prevents double-accept races & invalid state transitions)
+    let acceptedRoomId: string | null = null;
     await this.prisma.$transaction(async (tx) => {
       if (typeof tx.$queryRaw === 'function') {
         await tx.$queryRaw`SELECT id FROM service_requests WHERE id = ${quote.requestId}::uuid FOR UPDATE`;
@@ -389,7 +536,7 @@ export class QuotesService {
       });
 
       // 4. Initialize Chat Room between Customer and Pro
-      await tx.chatRoom.upsert({
+      const room = await tx.chatRoom.upsert({
         where: {
           requestId_proId: {
             requestId: quote.requestId,
@@ -402,7 +549,18 @@ export class QuotesService {
           proId: quote.proId,
         },
       });
+      acceptedRoomId = room?.id ?? null;
     });
+
+    if (this.chatGateway && typeof this.prisma.chatRoom?.findMany === 'function') {
+      const requestRooms = await this.prisma.chatRoom.findMany({
+        where: { requestId: quote.requestId },
+        select: { id: true },
+      });
+      await Promise.all(
+        requestRooms.map((r) => this.chatGateway!.notifyRoomStateChange(r.id).catch(() => {})),
+      );
+    }
 
     // Return mutual contact connection
     return {
@@ -410,6 +568,7 @@ export class QuotesService {
       message: 'Quote accepted! Direct phone contact is now unlocked and chat room is active.',
       quoteId: quote.id,
       requestStatus: RequestStatus.ASSIGNED,
+      chatRoomId: acceptedRoomId,
       customer: {
         id: quote.request.customer.id,
         fullName: quote.request.customer.fullName,
@@ -421,6 +580,77 @@ export class QuotesService {
         artisanName: quote.pro.user.fullName,
         phoneNumber: quote.pro.user.phoneNumber,
       },
+    };
+  }
+
+  /**
+   * Customer explicitly refuses / declines an artisan quote.
+   * Locks the corresponding chat room so the artisan can no longer send messages.
+   * Leaves the service request and competing quotes untouched.
+   */
+  async declineQuote(quoteId: string, customerUserId: string) {
+    const quote = await this.prisma.quote.findUnique({
+      where: { id: quoteId },
+      include: {
+        request: { select: { id: true, customerId: true, status: true } },
+        pro: { select: { id: true, userId: true } },
+      },
+    });
+
+    if (!quote) {
+      throw new NotFoundException('Quote not found');
+    }
+
+    if (quote.request.customerId !== customerUserId) {
+      throw new ForbiddenException('Only the customer who created the request can decline a quote');
+    }
+
+    if (quote.status !== QuoteStatus.PENDING) {
+      throw new BadRequestException(
+        `Only PENDING quotes can be declined (current status: ${quote.status})`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM quotes WHERE id = ${quoteId}::uuid FOR UPDATE`;
+      }
+
+      const declined = await tx.quote.updateMany({
+        where: {
+          id: quoteId,
+          status: QuoteStatus.PENDING,
+        },
+        data: { status: QuoteStatus.DECLINED },
+      });
+
+      if (declined.count !== 1) {
+        throw new ConflictException('This quote is no longer pending or was already processed');
+      }
+    });
+
+    const room =
+      typeof this.prisma.chatRoom?.findUnique === 'function'
+        ? await this.prisma.chatRoom.findUnique({
+            where: {
+              requestId_proId: {
+                requestId: quote.requestId,
+                proId: quote.proId,
+              },
+            },
+            select: { id: true },
+          })
+        : null;
+
+    if (room?.id && this.chatGateway) {
+      await this.chatGateway.notifyRoomStateChange(room.id).catch(() => {});
+    }
+
+    return {
+      success: true,
+      quoteId: quote.id,
+      status: QuoteStatus.DECLINED,
+      chatRoomId: room?.id ?? null,
     };
   }
 }

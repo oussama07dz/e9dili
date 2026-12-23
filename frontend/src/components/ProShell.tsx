@@ -7,12 +7,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Language, translations } from '@/lib/translations';
 import { clearAuthSession, fetchProProfile, fetchKycStatus, getFileUrl } from '@/lib/api';
 import { useStoredUser } from '@/hooks/useStoredUser';
+import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 import type { ProProfileSummary } from '@/lib/types';
 import { EqdiliMark } from './EqdiliMark';
 
 interface ProShellProps {
   lang: Language;
-  activeNav: 'leads' | 'wallet' | 'coverage' | 'profile';
+  activeNav: 'leads' | 'messages' | 'wallet' | 'coverage' | 'profile';
   creditsOverride?: number;
   kycStatusOverride?: string;
   children: React.ReactNode;
@@ -30,6 +31,7 @@ export default function ProShell({
   const t = translations[lang] || translations.ar;
 
   const user = useStoredUser(false);
+  const unreadChatCount = useChatUnreadCount(true);
   const [proProfile, setProProfile] = useState<ProProfileSummary | null>(null);
   const [profileLoading, setProfileLoading] = useState<boolean>(creditsOverride === undefined);
   const [fetchedKycStatus, setFetchedKycStatus] = useState<string>('UNSUBMITTED');
@@ -98,24 +100,35 @@ export default function ProShell({
       href: `/${lang}/pro`,
       icon: 'work',
       label: lang === 'ar' ? 'فرص العمل' : lang === 'fr' ? 'Opportunités' : 'Leads',
+      badge: 0,
+    },
+    {
+      key: 'messages' as const,
+      href: `/${lang}/chat`,
+      icon: 'chat_bubble',
+      label: t.messagesNav,
+      badge: unreadChatCount,
     },
     {
       key: 'wallet' as const,
       href: `/${lang}/pro/wallet`,
       icon: 'account_balance_wallet',
       label: lang === 'ar' ? 'محفظتي' : lang === 'fr' ? 'Portefeuille' : 'Wallet',
+      badge: 0,
     },
     {
       key: 'coverage' as const,
       href: `/${lang}/pro/profile`,
       icon: 'map',
       label: lang === 'ar' ? 'خدماتي ونطاقي' : lang === 'fr' ? 'Services & Zone' : 'Services & Area',
+      badge: 0,
     },
     {
       key: 'profile' as const,
       href: `/${lang}/profile`,
       icon: 'person',
       label: lang === 'ar' ? 'ملفي المهني' : lang === 'fr' ? 'Mon Profil' : 'My Profile',
+      badge: 0,
     },
   ];
 
@@ -252,7 +265,7 @@ export default function ProShell({
               </div>
             </div>
 
-            {/* 4 Consistent Nav Items */}
+            {/* 5 Consistent Nav Items */}
             <nav aria-label={lang === 'ar' ? 'القائمة الرئيسية' : 'Main menu'} className="space-y-1">
               {navItems.map((item) => {
                 const isActive = activeNav === item.key;
@@ -261,19 +274,26 @@ export default function ProShell({
                     key={item.key}
                     href={item.href}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`flex items-center gap-3 px-3.5 py-3 rounded-lg transition-all ${
+                    className={`flex items-center justify-between gap-2 px-3.5 py-3 rounded-lg transition-all ${
                       isActive
                         ? 'bg-secondary-container text-on-secondary-container font-bold text-[15px]'
                         : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium text-sm'
                     }`}
                   >
-                    <span
-                      className="material-symbols-outlined text-[22px]"
-                      style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
-                    >
-                      {item.icon}
+                    <span className="flex items-center gap-3 min-w-0">
+                      <span
+                        className="material-symbols-outlined text-[22px] shrink-0"
+                        style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                      >
+                        {item.icon}
+                      </span>
+                      <span className="truncate">{item.label}</span>
                     </span>
-                    <span>{item.label}</span>
+                    {item.badge > 0 && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -326,14 +346,21 @@ export default function ProShell({
                     key={item.key}
                     href={item.href}
                     onClick={() => setDrawerOpen(false)}
-                    className={`min-h-[46px] flex items-center gap-3 px-3 rounded-lg transition-all ${
+                    className={`min-h-[46px] flex items-center justify-between gap-2 px-3 rounded-lg transition-all ${
                       isActive
                         ? 'bg-secondary-container text-on-secondary-container font-bold'
                         : 'text-text-secondary hover:bg-surface-subtle'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[22px]">{item.icon}</span>
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-3 min-w-0">
+                      <span className="material-symbols-outlined text-[22px] shrink-0">{item.icon}</span>
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge > 0 && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -354,7 +381,7 @@ export default function ProShell({
       {/* Mobile BottomNavBar */}
       <nav
         aria-label={lang === 'ar' ? 'التنقل السفلي' : 'Bottom navigation'}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-50 flex justify-around items-center px-2 py-1.5 bg-surface-container-lowest shadow-[0_-4px_16px_rgba(11,59,72,0.08)] border-t border-border-subtle"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-50 flex justify-around items-center px-1 py-1.5 bg-surface-container-lowest shadow-[0_-4px_16px_rgba(11,59,72,0.08)] border-t border-border-subtle"
       >
         {navItems.map((item) => {
           const isActive = activeNav === item.key;
@@ -362,19 +389,26 @@ export default function ProShell({
             <Link
               key={item.key}
               href={item.href}
-              className={`flex flex-col items-center justify-center rounded-xl px-3 py-1.5 min-h-[48px] min-w-[64px] transition-all ${
+              className={`relative flex flex-col items-center justify-center rounded-xl px-1.5 py-1.5 min-h-[48px] min-w-[56px] max-w-[78px] flex-1 transition-all ${
                 isActive
                   ? 'bg-secondary-container text-on-secondary-container font-bold'
                   : 'text-on-surface-variant'
               }`}
             >
-              <span
-                className="material-symbols-outlined text-[22px]"
-                style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
-              >
-                {item.icon}
+              <span className="relative">
+                <span
+                  className="material-symbols-outlined text-[21px]"
+                  style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                >
+                  {item.icon}
+                </span>
+                {item.badge > 0 && (
+                  <span className="absolute -top-1 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-primary-container text-on-primary text-[9px] font-bold flex items-center justify-center">
+                    {item.badge > 9 ? '9+' : item.badge}
+                  </span>
+                )}
               </span>
-              <span className="text-[11px] font-semibold mt-0.5">{item.label}</span>
+              <span className="text-[10px] font-semibold mt-0.5 truncate max-w-full">{item.label}</span>
             </Link>
           );
         })}

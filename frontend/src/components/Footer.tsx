@@ -27,6 +27,7 @@ export default function Footer({ lang }: { lang: Language }) {
     subRoute.startsWith('admin/') ||
     subRoute === 'request' ||
     subRoute.startsWith('request/') ||
+    subRoute === 'chat' ||
     subRoute.startsWith('chat/');
 
   useEffect(() => {

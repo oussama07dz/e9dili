@@ -36,6 +36,7 @@ import type {
   WilayaSummary,
 } from '@/lib/types';
 import MobileBottomNav from '@/components/MobileBottomNav';
+import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 
 function pickDefaultCommune(list: CommuneSummary[], wilaya?: WilayaSummary | null): string {
   if (!Array.isArray(list) || list.length === 0) return '';
@@ -56,6 +57,7 @@ function pickDefaultCommune(list: CommuneSummary[], wilaya?: WilayaSummary | nul
 function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; currentUser: AuthUser; notice?: string | null }) {
   const router = useRouter();
   const t = translations[lang] || translations.ar;
+  const unreadChatCount = useChatUnreadCount(true);
   const [requests, setRequests] = useState<ServiceRequestItem[]>([]);
   const [categories, setCategories] = useState<CatalogCategory[]>(FALLBACK_CATEGORIES);
   const [communes, setCommunes] = useState<CommuneSummary[]>([]);
@@ -157,7 +159,19 @@ function CustomerDashboard({ lang, currentUser, notice }: { lang: Language; curr
                 : 'Track your repair requests and quotes or submit a new one'}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <Link
+              href={`/${lang}/chat`}
+              className="min-h-[46px] px-4 py-2.5 rounded-xl border border-border-strong bg-surface-canvas hover:bg-surface-subtle text-primary font-semibold text-sm flex items-center gap-1.5 transition-all"
+            >
+              <span className="material-symbols-outlined text-[18px] text-secondary">chat</span>
+              <span>{t.messagesNav}</span>
+              {unreadChatCount > 0 && (
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center">
+                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                </span>
+              )}
+            </Link>
             <Link
               href={`/${lang}/request`}
               className="min-h-[46px] px-5 py-2.5 rounded-xl bg-primary-container hover:bg-brand-emerald text-on-primary font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"

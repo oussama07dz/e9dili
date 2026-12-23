@@ -227,8 +227,31 @@ export async function acceptQuote(quoteId: string, token: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to accept quote');
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to accept quote'), res.status);
+  }
+  return await res.json();
+}
+
+export async function declineQuote(quoteId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/quotes/${quoteId}/decline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to decline quote'), res.status);
+  }
+  return await res.json();
+}
+
+export async function fetchMyQuotes(token: string) {
+  const res = await fetch(`${getApiBase()}/quotes/my`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to fetch submitted quotes'), res.status);
   }
   return await res.json();
 }
@@ -448,6 +471,25 @@ export async function toggleWilaya(code: number, token: string) {
 }
 
 // --- CHAT API ---
+export async function ensureChatRoom(
+  data: { requestId: string; proId?: string },
+  token: string,
+) {
+  const res = await fetch(`${getApiBase()}/chat/rooms`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to open chat room'), res.status);
+  }
+  return await res.json();
+}
+
 export async function fetchChatRooms(token: string) {
   const res = await fetch(`${getApiBase()}/chat/rooms`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -456,6 +498,39 @@ export async function fetchChatRooms(token: string) {
     const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
     throw createApiError(extractApiErrorMessage(errorData, 'Failed to fetch chat rooms'), res.status);
   }
+  return await res.json();
+}
+
+export async function fetchChatRoomById(roomId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/chat/rooms/${roomId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw createApiError(extractApiErrorMessage(errorData, 'Failed to load chat room'), res.status);
+  }
+  return await res.json();
+}
+
+export async function fetchChatUnreadCount(token: string): Promise<number> {
+  try {
+    const res = await fetch(`${getApiBase()}/chat/unread-count`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return 0;
+    const data = (await res.json().catch(() => ({}))) as { unreadCount?: number };
+    return Number(data?.unreadCount || 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function markChatRoomRead(roomId: string, token: string) {
+  const res = await fetch(`${getApiBase()}/chat/rooms/${roomId}/read`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return { updatedCount: 0 };
   return await res.json();
 }
 
@@ -470,14 +545,19 @@ export async function fetchChatRoomMessages(roomId: string, token: string, limit
   return await res.json();
 }
 
-export async function sendChatMessageRest(roomId: string, content: string, token: string) {
+export async function sendChatMessageRest(
+  roomId: string,
+  payload: string | { content?: string; attachmentUrl?: string; attachmentType?: 'IMAGE' | 'VOICE_NOTE' },
+  token: string,
+) {
+  const body = typeof payload === 'string' ? { content: payload } : payload;
   const res = await fetch(`${getApiBase()}/chat/rooms/${roomId}/messages`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;

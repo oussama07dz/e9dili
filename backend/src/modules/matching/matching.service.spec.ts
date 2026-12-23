@@ -50,6 +50,7 @@ describe('MatchingService Unit Tests', () => {
         created_at: createdAt,
         expires_at: expiresAt,
         distance_km: 6.4,
+        existing_chat_room_id: 'room-uuid-1',
       },
     ]);
 
@@ -70,6 +71,7 @@ describe('MatchingService Unit Tests', () => {
         createdAt,
         expiresAt,
         distanceKm: 6.4,
+        existingChatRoomId: 'room-uuid-1',
         intakeResponses: { issue_type: 'LEAK' },
         voiceNoteUrl: null,
         photoUrls: ['/uploads/images/leak.jpg'],
@@ -94,5 +96,19 @@ describe('MatchingService Unit Tests', () => {
         },
       },
     ]);
+  });
+
+  it('should check KYC, active geo, and spatial match in isProEligibleForRequest', async () => {
+    prisma.$queryRawUnsafe.mockResolvedValueOnce([{ id: 'req-uuid-1' }]);
+    const eligible = await service.isProEligibleForRequest('pro-uuid-1', 'req-uuid-1');
+    expect(eligible).toBe(true);
+    const sql: string = prisma.$queryRawUnsafe.mock.calls[0][0];
+    expect(sql).toContain("p.kyc_status = 'APPROVED'");
+    expect(sql).toContain('ST_DWithin');
+    expect(sql).toContain('pro_commune_coverage');
+
+    prisma.$queryRawUnsafe.mockResolvedValueOnce([]);
+    const notEligible = await service.isProEligibleForRequest('pro-uuid-2', 'req-uuid-1');
+    expect(notEligible).toBe(false);
   });
 });

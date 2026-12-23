@@ -29,3 +29,6 @@ supabase/.temp/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local design mockups
+Design/

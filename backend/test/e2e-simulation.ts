@@ -188,9 +188,52 @@ async function runSimulation() {
   assert(leadVoiceUrl !== undefined, 'Customer Darija voice note memo accessible to Pro in feed');
 
   // -------------------------------------------------------------
-  // STEP 5: PRO QUOTE SUBMISSION & ATOMIC WALLET DEDUCTION
+  // STEP 5: PRO INITIATES PRE-OFFER CHAT (1ST MESSAGE) & CUSTOMER REPLIES
   // -------------------------------------------------------------
-  logStep(5, 'Pro Quote Submission & Atomic Wallet Deduction (10 Credits)');
+  logStep(5, 'Pre-Offer Negotiation: Artisan First Message & Privacy Masking');
+  const initialRoom = await requestJson(`${API_BASE}/chat/rooms`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${proToken}`,
+    },
+    body: JSON.stringify({ requestId }),
+  });
+  chatRoomId = initialRoom.id;
+  assert(!!chatRoomId, `Pre-offer chat room opened by artisan: ${chatRoomId}`);
+  assert(initialRoom.partner.phoneNumber === null, 'Customer phone strictly hidden in pre-offer room');
+  assert(initialRoom.partner.name === 'Client Eqdili', 'Customer name masked in pre-offer room');
+
+  // Artisan sends the FIRST message
+  const firstMsg = await requestJson(`${API_BASE}/chat/rooms/${chatRoomId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${proToken}`,
+    },
+    body: JSON.stringify({
+      content: 'السلام عليكم، هل يمكنك وصف حجم المكيف قبل أن أرسل لك السعر؟',
+    }),
+  });
+  assert(!!firstMsg.id, 'Artisan sent the first pre-offer message');
+
+  // Customer replies BEFORE any offer exists
+  const custReply = await requestJson(`${API_BASE}/chat/rooms/${chatRoomId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+    },
+    body: JSON.stringify({
+      content: 'وعليكم السلام، مكيف سبليت 12000 BTU.',
+    }),
+  });
+  assert(!!custReply.id, 'Customer replied before offer was sent');
+
+  // -------------------------------------------------------------
+  // STEP 6: PRO SUBMITS INITIAL OFFER INSIDE CHAT (10 CREDITS)
+  // -------------------------------------------------------------
+  logStep(6, 'Pro Initial Offer Submission & Atomic Wallet Deduction (10 Credits)');
   const initialBalance = proProfile.walletBalanceCredits;
 
   const quoteRes = await requestJson(`${API_BASE}/quotes`, {
@@ -215,9 +258,9 @@ async function runSimulation() {
   );
 
   // -------------------------------------------------------------
-  // STEP 6: CUSTOMER ACCEPTS QUOTE & UNMASKS PHONE CONTACT
+  // STEP 7: CUSTOMER ACCEPTS QUOTE & UNMASKS PHONE CONTACT
   // -------------------------------------------------------------
-  logStep(6, 'Customer Quote Acceptance & Direct Contact Revelation');
+  logStep(7, 'Customer Quote Acceptance & Direct Contact Revelation');
   const customerQuotes = await requestJson(`${API_BASE}/quotes/request/${requestId}`, {
     headers: { Authorization: `Bearer ${customerToken}` },
   });
@@ -231,18 +274,18 @@ async function runSimulation() {
   assert(acceptRes.success === true, 'Quote acceptance returned success');
   assert(acceptRes.customer.phoneNumber === CUSTOMER_PHONE, `Direct phone revealed upon acceptance: ${acceptRes.customer.phoneNumber}`);
 
-  // Fetch created chat room
-  const chatRooms = await requestJson(`${API_BASE}/chat/rooms`, {
-    headers: { Authorization: `Bearer ${customerToken}` },
+  // Confirm room now unlocks phone & customer name
+  const unlockedRooms = await requestJson(`${API_BASE}/chat/rooms`, {
+    headers: { Authorization: `Bearer ${proToken}` },
   });
-  const room = chatRooms.find((r: any) => r.requestId === requestId);
-  assert(!!room, `Chat room found for accepted request: ${room?.id}`);
-  chatRoomId = room.id;
+  const unlockedRoom = unlockedRooms.find((r: any) => r.id === chatRoomId);
+  assert(unlockedRoom?.isContactUnlocked === true, 'Chat room unlocked after acceptance');
+  assert(unlockedRoom?.partner?.phoneNumber === CUSTOMER_PHONE, 'Customer phone unlocked in chat room');
 
   // -------------------------------------------------------------
-  // STEP 7: REALTIME SOCKET.IO BIDIRECTIONAL CHAT VERIFICATION
+  // STEP 8: REALTIME SOCKET.IO BIDIRECTIONAL CHAT VERIFICATION
   // -------------------------------------------------------------
-  logStep(7, 'Realtime WebSocket /chat Communication & Messages');
+  logStep(8, 'Realtime WebSocket /chat Communication & Messages');
 
   await new Promise<void>((resolve, reject) => {
     let proSocket: Socket;

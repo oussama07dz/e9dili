@@ -26,7 +26,14 @@ describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', (
         updateMany: jest.fn(),
       },
       chatRoom: {
-        upsert: jest.fn(),
+        upsert: jest.fn().mockResolvedValue({ id: 'room-1' }),
+        findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      chatMessage: {
+        count: jest.fn().mockResolvedValue(0),
+        create: jest.fn().mockResolvedValue({ id: 'msg-1' }),
+        groupBy: jest.fn().mockResolvedValue([]),
       },
       walletTransaction: {
         create: jest.fn(),
@@ -191,6 +198,65 @@ describe('QuotesService Unit Tests (Fair Play Cap & Double-Spend Prevention)', (
     prisma.quote.updateMany.mockResolvedValue({ count: 0 });
 
     await expect(service.acceptQuote('q-1', 'cust-1')).rejects.toThrow(ConflictException);
+    expect(prisma.serviceRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('should upsert ChatRoom and seed the artisan first message inside submitQuote transaction', async () => {
+    prisma.proProfile.findUnique.mockResolvedValue({
+      id: 'pro-uuid-1',
+      kycStatus: KycStatus.APPROVED,
+      walletBalanceCredits: 50,
+    });
+    prisma.serviceRequest.findUnique.mockResolvedValue({
+      id: 'req-uuid-1',
+      customerId: 'cust-1',
+      status: RequestStatus.OPEN,
+      expiresAt: new Date(Date.now() + 1000000),
+      quotesReceivedCount: 0,
+      maxQuotesAllowed: 4,
+      service: { baseLeadCredits: 10 },
+    });
+    prisma.quote.findUnique.mockResolvedValue(null);
+    prisma.proProfile.updateMany.mockResolvedValue({ count: 1 });
+    prisma.quote.create.mockResolvedValue({ id: 'quote-new-1' });
+    prisma.serviceRequest.updateMany.mockResolvedValue({ count: 1 });
+    prisma.chatRoom.upsert.mockResolvedValue({ id: 'room-new-1' });
+    prisma.chatMessage.count.mockResolvedValue(0);
+
+    const res = await service.submitQuote('user-pro-1', {
+      requestId: 'req-uuid-1',
+      estimatedPriceMinDzd: 2500,
+      message: 'Je suis disponible maintenant',
+    });
+
+    expect(res.chatRoomId).toBe('room-new-1');
+    expect(prisma.chatRoom.upsert).toHaveBeenCalled();
+    expect(prisma.chatMessage.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          roomId: 'room-new-1',
+          senderId: 'user-pro-1',
+          content: 'Je suis disponible maintenant',
+        }),
+      }),
+    );
+  });
+
+  it('should allow owning customer to decline a PENDING quote without cancelling the request', async () => {
+    prisma.quote.findUnique.mockResolvedValue({
+      id: 'q-decline-1',
+      requestId: 'req-1',
+      proId: 'pro-1',
+      status: QuoteStatus.PENDING,
+      request: { id: 'req-1', customerId: 'cust-1', status: RequestStatus.OPEN },
+      pro: { id: 'pro-1', userId: 'pro-user-1' },
+    });
+    prisma.quote.updateMany.mockResolvedValue({ count: 1 });
+    prisma.chatRoom.findUnique.mockResolvedValue({ id: 'room-1' });
+
+    const res = await service.declineQuote('q-decline-1', 'cust-1');
+    expect(res.success).toBe(true);
+    expect(res.status).toBe(QuoteStatus.DECLINED);
     expect(prisma.serviceRequest.updateMany).not.toHaveBeenCalled();
   });
 });

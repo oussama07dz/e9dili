@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Language } from '@/lib/translations';
+import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 
 export default function MobileBottomNav({
   lang,
@@ -14,6 +15,7 @@ export default function MobileBottomNav({
 }) {
   const pathname = usePathname();
   const [userRole, setUserRole] = useState<string | null>(null);
+  const unreadChatCount = useChatUnreadCount(userRole === 'PRO' || userRole === 'CUSTOMER');
 
   useEffect(() => {
     const sync = () => {
@@ -89,11 +91,18 @@ export default function MobileBottomNav({
                 : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
             }`}
           >
-            <span
-              className="material-symbols-outlined text-[22px]"
-              style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
-            >
-              {item.icon}
+            <span className="relative">
+              <span
+                className="material-symbols-outlined text-[22px]"
+                style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+              >
+                {item.icon}
+              </span>
+              {item.key === 'messages' && unreadChatCount > 0 && (
+                <span className="absolute -top-1 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-primary-container text-on-primary text-[9px] font-bold flex items-center justify-center">
+                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                </span>
+              )}
             </span>
             <span className="text-[11px] font-semibold mt-0.5">{item.label}</span>
           </Link>
