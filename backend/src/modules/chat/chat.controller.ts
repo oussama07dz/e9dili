@@ -62,6 +62,13 @@ export class ChatController {
     return this.chatService.getTotalUnreadCount(userId);
   }
 
+  @Get('realtime-topics')
+  @ApiOperation({ summary: 'Get opaque HMAC Supabase Realtime topic for current user inbox/badges' })
+  @ApiResponse({ status: 200, description: 'Realtime availability and opaque user topic' })
+  getRealtimeTopics(@CurrentUser('id') userId: string) {
+    return this.chatService.getRealtimeTopics(userId);
+  }
+
   @Get('rooms/:roomId')
   @ApiOperation({ summary: 'Get privacy-safe metadata for a single chat room' })
   @ApiParam({ name: 'roomId', description: 'Chat Room UUID' })
@@ -77,17 +84,20 @@ export class ChatController {
   @ApiOperation({ summary: 'Get paginated message history for a chat room' })
   @ApiParam({ name: 'roomId', description: 'Chat Room UUID' })
   @ApiQuery({ name: 'limit', required: false, example: 50 })
+  @ApiQuery({ name: 'after', required: false, description: 'ISO-8601 timestamp to fetch only newer messages' })
   @ApiResponse({ status: 200, description: 'Message history with sender details' })
   async getRoomMessages(
     @Param('roomId', new ParseUUIDPipe()) roomId: string,
     @CurrentUser('id') userId: string,
     @Query('limit') limit?: string,
+    @Query('after') after?: string,
   ) {
     const parsedLimit = limit ? Number(limit) : 50;
     return this.chatService.getRoomMessages(
       roomId,
       userId,
       Number.isFinite(parsedLimit) ? parsedLimit : 50,
+      after,
     );
   }
 

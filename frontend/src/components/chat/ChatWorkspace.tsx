@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { fetchChatRooms, clearAuthSession } from '@/lib/api';
+import { fetchChatRooms, fetchRealtimeTopics, clearAuthSession } from '@/lib/api';
+import {
+  isSupabaseRealtimeConfigured,
+  subscribeToRefreshTopic,
+} from '@/lib/supabase-realtime';
 import { useChatInboxEvents } from '@/hooks/useSocket';
 import { Language, translations } from '@/lib/translations';
 import { AuthUser, ChatRoomSummary, getErrorStatus } from '@/lib/types';
@@ -95,6 +99,46 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
   }, []);
 
   useChatInboxEvents(token, upsertRoom);
+
+  // Signal-only Supabase Realtime subscription for live inbox updates on Vercel serverless.
+  useEffect(() => {
+    if (!token || !isSupabaseRealtimeConfigured()) return;
+    let cancelled = false;
+    let unsubscribe = () => {};
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const refreshRooms = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        fetchChatRooms(token)
+          .then((data) => {
+            if (!cancelled && Array.isArray(data)) {
+              setRooms(data as ChatRoomSummary[]);
+            }
+          })
+          .catch(() => {});
+      }, 250);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refreshRooms();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    fetchRealtimeTopics(token)
+      .then(({ enabled, userTopic }) => {
+        if (cancelled || !enabled || !userTopic) return;
+        unsubscribe = subscribeToRefreshTopic(userTopic, refreshRooms);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      unsubscribe();
+    };
+  }, [token]);
 
   const isPro = currentUser?.role === 'PRO';
   const role: 'CUSTOMER' | 'PRO' = isPro ? 'PRO' : 'CUSTOMER';

@@ -32,3 +32,8 @@ Thumbs.db
 
 # Local design mockups
 Design/
+
+# Vercel CLI link
+.vercel/
+**/.vercel/
+.vercel

@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { fetchChatUnreadCount } from '@/lib/api';
+import { fetchChatUnreadCount, fetchRealtimeTopics } from '@/lib/api';
+import {
+  isSupabaseRealtimeConfigured,
+  subscribeToRefreshTopic,
+} from '@/lib/supabase-realtime';
 import { useChatInboxEvents } from './useSocket';
 
 export function useChatUnreadCount(enabled: boolean): number {
@@ -52,6 +56,33 @@ export function useChatUnreadCount(enabled: boolean): number {
     return () => {
       window.removeEventListener('chat-unread-refresh', refreshCount);
       document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [enabled, token, refreshCount]);
+
+  useEffect(() => {
+    if (!enabled || !token || !isSupabaseRealtimeConfigured()) return;
+    let cancelled = false;
+    let unsubscribe = () => {};
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const debouncedRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (!cancelled) refreshCount();
+      }, 250);
+    };
+
+    fetchRealtimeTopics(token)
+      .then(({ enabled: rtEnabled, userTopic }) => {
+        if (cancelled || !rtEnabled || !userTopic) return;
+        unsubscribe = subscribeToRefreshTopic(userTopic, debouncedRefresh);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      unsubscribe();
     };
   }, [enabled, token, refreshCount]);
 

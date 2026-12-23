@@ -534,8 +534,15 @@ export async function markChatRoomRead(roomId: string, token: string) {
   return await res.json();
 }
 
-export async function fetchChatRoomMessages(roomId: string, token: string, limit = 50) {
-  const res = await fetch(`${getApiBase()}/chat/rooms/${roomId}/messages?limit=${limit}`, {
+export async function fetchChatRoomMessages(
+  roomId: string,
+  token: string,
+  limit = 50,
+  after?: string,
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (after) params.set('after', after);
+  const res = await fetch(`${getApiBase()}/chat/rooms/${roomId}/messages?${params.toString()}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
@@ -543,6 +550,20 @@ export async function fetchChatRoomMessages(roomId: string, token: string, limit
     throw createApiError(extractApiErrorMessage(errorData, 'Failed to load chat messages'), res.status);
   }
   return await res.json();
+}
+
+export async function fetchRealtimeTopics(
+  token: string,
+): Promise<{ enabled: boolean; userTopic: string | null }> {
+  try {
+    const res = await fetch(`${getApiBase()}/chat/realtime-topics`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return { enabled: false, userTopic: null };
+    return (await res.json()) as { enabled: boolean; userTopic: string | null };
+  } catch {
+    return { enabled: false, userTopic: null };
+  }
 }
 
 export async function sendChatMessageRest(

@@ -286,4 +286,28 @@ describe('ChatService Privacy, First-Message, Media & Declined-Lock Unit Tests',
       service.initiateOrGetRoom('cust-user-1', { requestId: 'req-1', proId: 'pro-profile-1' }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('supports incremental ?after= message fetching and rejects invalid timestamps', async () => {
+    prisma.chatRoom.findUnique.mockResolvedValue({
+      id: 'room-1',
+      proId: 'pro-profile-1',
+      request: { customerId: 'cust-user-1', status: RequestStatus.OPEN, quotes: [] },
+      pro: { id: 'pro-profile-1', userId: 'pro-user-1' },
+    });
+
+    await expect(
+      service.getRoomMessages('room-1', 'cust-user-1', 50, 'not-a-date'),
+    ).rejects.toThrow(BadRequestException);
+
+    prisma.chatMessage.findMany.mockResolvedValueOnce([]);
+    const afterIso = '2026-12-23T12:00:00.000Z';
+    const res = await service.getRoomMessages('room-1', 'cust-user-1', 50, afterIso);
+    expect(res).toEqual([]);
+    expect(prisma.chatMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { roomId: 'room-1', createdAt: { gt: new Date(afterIso) } },
+        orderBy: { createdAt: 'asc' },
+      }),
+    );
+  });
 });

@@ -205,6 +205,7 @@ export interface ChatRoomSummary {
   canMakeOffer?: boolean;
   messagesCount?: number;
   unreadCount?: number;
+  realtimeTopic?: string | null;
   partner?: {
     id?: string;
     name?: string;

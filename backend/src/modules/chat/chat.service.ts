@@ -8,6 +8,7 @@ import {
 import { KycStatus, QuoteStatus, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { MatchingService } from '../matching/matching.service';
+import { RealtimeBroadcastService } from './realtime-broadcast.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { CreateRoomDto } from './dto/create-room.dto';
 
@@ -96,6 +97,7 @@ export class ChatService {
   constructor(
     private prisma: PrismaService,
     @Optional() private matchingService?: MatchingService,
+    @Optional() private realtimeBroadcast?: RealtimeBroadcastService,
   ) {}
 
   private isContactUnlocked(quoteStatus?: string | null): boolean {
@@ -241,9 +243,21 @@ export class ChatService {
       canMakeOffer,
       messagesCount,
       unreadCount,
+      realtimeTopic: this.realtimeBroadcast?.getRoomTopic(room.id) || null,
       partner,
       lastMessage,
       createdAt: room.createdAt,
+    };
+  }
+
+  /**
+   * Returns opaque user-level Supabase Realtime topic for inbox & unread badge pings.
+   */
+  getRealtimeTopics(userId: string): { enabled: boolean; userTopic: string | null } {
+    const enabled = Boolean(this.realtimeBroadcast?.isEnabled());
+    return {
+      enabled,
+      userTopic: this.realtimeBroadcast?.getUserTopic(userId) || null,
     };
   }
 
@@ -543,14 +557,25 @@ export class ChatService {
 
   /**
    * Get message history for a specific chat room with strict pre-acceptance masking.
+   * When `after` is supplied (ISO-8601 timestamp), returns only newer messages in ascending order
+   * so incremental realtime/fallback syncs transfer `[]` when nothing new arrived.
    */
-  async getRoomMessages(roomId: string, userId: string, limit = 50) {
+  async getRoomMessages(roomId: string, userId: string, limit = 50, after?: string) {
     const { room, isPro, quote } = await this.verifyParticipant(roomId, userId);
     const contactUnlocked = this.isContactUnlocked(quote?.status);
     const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.trunc(limit) : 50, 1), 100);
 
+    let afterDate: Date | null = null;
+    if (after !== undefined && after.trim() !== '') {
+      const parsed = new Date(after.trim());
+      if (Number.isNaN(parsed.getTime())) {
+        throw new BadRequestException('after query parameter must be a valid ISO-8601 timestamp');
+      }
+      afterDate = parsed;
+    }
+
     const messages = await this.prisma.chatMessage.findMany({
-      where: { roomId },
+      where: afterDate ? { roomId, createdAt: { gt: afterDate } } : { roomId },
       include: {
         sender: {
           select: {
@@ -561,13 +586,14 @@ export class ChatService {
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: afterDate ? 'asc' : 'desc' },
       take: safeLimit,
     });
 
-    return messages
-      .reverse()
-      .map((m) => this.maskMessageForViewer(m, isPro, contactUnlocked, room.request.customerId));
+    const ordered = afterDate ? messages : messages.reverse();
+    return ordered.map((m) =>
+      this.maskMessageForViewer(m, isPro, contactUnlocked, room.request.customerId),
+    );
   }
 
   /**

@@ -7,9 +7,11 @@ import {
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
+import { Optional } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ChatService, SavedMessageDispatch } from './chat.service';
+import { RealtimeBroadcastService } from './realtime-broadcast.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { PrismaService } from '../../database/prisma.service';
 import { computePasswordVersion, getJwtSecret, isOriginAllowed } from '../../common/utils/env.util';
@@ -33,7 +35,55 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private chatService: ChatService,
     private jwtService: JwtService,
     private prisma: PrismaService,
+    @Optional() private realtimeBroadcast?: RealtimeBroadcastService,
   ) {}
+
+  private async authenticateSocket(client: Socket): Promise<any | null> {
+    if (client.data.user) return client.data.user;
+    if (client.data.authPromise) {
+      return await client.data.authPromise;
+    }
+
+    const promise = (async () => {
+      try {
+        const token =
+          client.handshake.auth?.token ||
+          (client.handshake.query?.token as string);
+
+        if (!token) {
+          client.disconnect();
+          return null;
+        }
+
+        const secret = getJwtSecret();
+        const cleanToken = String(token).replace(/^Bearer\s+/i, '');
+        const payload = this.jwtService.verify(cleanToken, { secret });
+
+        const user = await this.prisma.user.findUnique({
+          where: { id: payload.sub },
+          select: { id: true, isActive: true, passwordHash: true },
+        });
+        if (!user || !user.isActive) {
+          client.disconnect();
+          return null;
+        }
+        if (payload.pver && payload.pver !== computePasswordVersion(user.passwordHash)) {
+          client.disconnect();
+          return null;
+        }
+
+        client.data.user = payload;
+        client.join(`user:${payload.sub}`);
+        return payload;
+      } catch {
+        client.disconnect();
+        return null;
+      }
+    })();
+
+    client.data.authPromise = promise;
+    return await promise;
+  }
 
   /**
    * Handle incoming socket connection with JWT authentication + active account check.
@@ -41,65 +91,70 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
    * even when the user is not inside a specific chat room.
    */
   async handleConnection(client: Socket) {
-    try {
-      const token =
-        client.handshake.auth?.token ||
-        (client.handshake.query?.token as string);
-
-      if (!token) {
-        client.disconnect();
-        return;
-      }
-
-      const secret = getJwtSecret();
-      const cleanToken = String(token).replace(/^Bearer\s+/i, '');
-      const payload = this.jwtService.verify(cleanToken, { secret });
-
-      const user = await this.prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: { id: true, isActive: true, passwordHash: true },
-      });
-      if (!user || !user.isActive) {
-        client.disconnect();
-        return;
-      }
-      if (payload.pver && payload.pver !== computePasswordVersion(user.passwordHash)) {
-        client.disconnect();
-        return;
-      }
-
-      client.data.user = payload;
-      client.join(`user:${payload.sub}`);
-    } catch {
-      client.disconnect();
-    }
+    await this.authenticateSocket(client);
   }
 
   handleDisconnect(_client: Socket) {
     // Socket disconnected cleanly
   }
 
+  private async broadcastSignal(
+    roomId: string,
+    customerUserId: string,
+    proUserId: string,
+    type: 'message' | 'room_state' | 'read',
+    includeCustomer = true,
+  ) {
+    if (!this.realtimeBroadcast?.isEnabled()) return;
+    const topics = [
+      this.realtimeBroadcast.getRoomTopic(roomId),
+      this.realtimeBroadcast.getUserTopic(proUserId),
+    ];
+    if (includeCustomer) {
+      topics.push(this.realtimeBroadcast.getUserTopic(customerUserId));
+    }
+    await this.realtimeBroadcast.broadcastSignals(topics, type);
+  }
+
   /**
    * Emit role-safe message payloads directly to each participant's personal channel
    * so unaccepted customer PII never leaks over a shared room broadcast.
+   * Also dispatches a signal-only Supabase Realtime Broadcast for serverless deployments.
    */
   async emitNewMessage(dispatch: SavedMessageDispatch) {
-    if (!this.server) return;
-    this.server.to(`user:${dispatch.customerUserId}`).emit('new_message', dispatch.customerMessage);
-    this.server.to(`user:${dispatch.proUserId}`).emit('new_message', dispatch.proMessage);
-    await this.notifyRoomStateChange(dispatch.roomId);
+    if (this.server) {
+      this.server.to(`user:${dispatch.customerUserId}`).emit('new_message', dispatch.customerMessage);
+      this.server.to(`user:${dispatch.proUserId}`).emit('new_message', dispatch.proMessage);
+    }
+    await Promise.all([
+      this.broadcastSignal(dispatch.roomId, dispatch.customerUserId, dispatch.proUserId, 'message', true),
+      this.notifyRoomStateChange(dispatch.roomId),
+    ]);
   }
 
   /**
    * Emit read receipts to the room and refresh unread counts on participant channels.
    */
   async emitRoomRead(roomId: string, readerId: string, updatedCount: number) {
-    if (!this.server) return;
-    this.server.to(roomId).emit('messages_read', {
-      roomId,
-      readerId,
-      updatedCount,
-    });
+    if (this.server) {
+      this.server.to(roomId).emit('messages_read', {
+        roomId,
+        readerId,
+        updatedCount,
+      });
+    }
+    if (updatedCount > 0) {
+      const data = await this.chatService.getRoomParticipantsAndSummaries(roomId).catch(() => null);
+      if (data) {
+        await this.broadcastSignal(
+          roomId,
+          data.customerUserId,
+          data.proUserId,
+          'read',
+          data.messagesCount > 0,
+        );
+      }
+    }
     await this.notifyRoomStateChange(roomId);
   }
 
@@ -108,16 +163,26 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
    * unread count updates) to both participants' personal channels.
    */
   async notifyRoomStateChange(roomId: string) {
-    if (!this.server || !UUID_REGEX.test(roomId)) return;
+    if (!UUID_REGEX.test(roomId)) return;
     try {
       const data = await this.chatService.getRoomParticipantsAndSummaries(roomId);
       if (!data) return;
 
       // Never push empty 0-message draft rooms to customers.
-      if (data.messagesCount > 0) {
-        this.server.to(`user:${data.customerUserId}`).emit('room_updated', data.customerRoom);
+      if (this.server) {
+        if (data.messagesCount > 0) {
+          this.server.to(`user:${data.customerUserId}`).emit('room_updated', data.customerRoom);
+        }
+        this.server.to(`user:${data.proUserId}`).emit('room_updated', data.proRoom);
       }
-      this.server.to(`user:${data.proUserId}`).emit('room_updated', data.proRoom);
+
+      await this.broadcastSignal(
+        roomId,
+        data.customerUserId,
+        data.proUserId,
+        'room_state',
+        data.messagesCount > 0,
+      );
     } catch {
       // Non-fatal real-time notification failure
     }
@@ -131,7 +196,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { roomId: string },
   ) {
-    const user = client.data.user;
+    const user = await this.authenticateSocket(client);
     if (!user || !data?.roomId || !UUID_REGEX.test(data.roomId)) {
       return { error: 'Unauthorized or invalid roomId' };
     }
@@ -173,7 +238,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() dto: SendMessageDto,
   ) {
-    const user = client.data.user;
+    const user = await this.authenticateSocket(client);
     if (!user) return { error: 'Unauthorized' };
     if (!dto?.roomId || !UUID_REGEX.test(dto.roomId)) {
       return { error: 'Invalid roomId' };
@@ -192,11 +257,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
    * Broadcast real-time typing indicators.
    */
   @SubscribeMessage('typing')
-  handleTyping(
+  async handleTyping(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { roomId: string; isTyping: boolean },
   ) {
-    const user = client.data.user;
+    const user = await this.authenticateSocket(client);
     if (!user || !data?.roomId || !UUID_REGEX.test(data.roomId) || !client.rooms.has(data.roomId)) {
       return;
     }
@@ -216,7 +281,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { roomId: string },
   ) {
-    const user = client.data.user;
+    const user = await this.authenticateSocket(client);
     if (!user || !data?.roomId || !UUID_REGEX.test(data.roomId)) return;
 
     try {

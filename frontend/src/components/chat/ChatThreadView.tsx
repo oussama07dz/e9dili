@@ -12,12 +12,18 @@ import {
 import {
   fetchChatRoomById,
   fetchChatRoomMessages,
+  markChatRoomRead,
   sendChatMessageRest,
   uploadFile,
   acceptQuote,
   declineQuote,
   getFileUrl,
 } from '@/lib/api';
+import {
+  isSupabaseRealtimeConfigured,
+  subscribeToRefreshTopic,
+  type RealtimeRefreshSignal,
+} from '@/lib/supabase-realtime';
 import { useChatSocket, type ChatMessage } from '@/hooks/useSocket';
 import { useAudioRecorder } from '@/hooks/useAudioRecorder';
 import {
@@ -63,9 +69,13 @@ export default function ChatThreadView({
 
   const [offerModalOpen, setOfferModalOpen] = useState(false);
   const [offerActionLoading, setOfferActionLoading] = useState<'accept' | 'decline' | null>(null);
+  const [supabaseConnected, setSupabaseConnected] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const lastMessageAtRef = useRef<string | undefined>(undefined);
+  const lastActivityRef = useRef<number>(0);
+  const syncingRef = useRef<boolean>(false);
 
   const {
     isRecording,
@@ -113,6 +123,128 @@ export default function ChatThreadView({
       // ignore background refresh failures
     }
   }, [roomId, token, onRoomUpdated]);
+
+  const syncNewMessages = useCallback(
+    async (includeMeta = false, refreshReadState = false) => {
+      if (!roomId || !token || accessError || syncingRef.current) return;
+      syncingRef.current = true;
+      try {
+        const after = refreshReadState ? undefined : lastMessageAtRef.current;
+        const [incoming] = await Promise.all([
+          fetchChatRoomMessages(roomId, token, 50, after) as Promise<ChatMessage[]>,
+          includeMeta ? reloadRoomMeta() : Promise.resolve(),
+        ]);
+
+        if (Array.isArray(incoming) && incoming.length > 0) {
+          if (refreshReadState) {
+            setMessages(incoming);
+          } else {
+            setMessages((prev) => {
+              const seen = new Set(prev.map((m) => m.id));
+              const additions = incoming.filter((m) => m.id && !seen.has(m.id));
+              if (additions.length === 0) return prev;
+              return [...prev, ...additions];
+            });
+            lastActivityRef.current = Date.now();
+          }
+
+          const hasIncomingFromPartner =
+            Boolean(currentUser?.id) &&
+            incoming.some((m) => m.senderId !== currentUser!.id && !m.isRead);
+          if (hasIncomingFromPartner && document.visibilityState === 'visible') {
+            await markChatRoomRead(roomId, token).catch(() => {});
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new Event('chat-unread-refresh'));
+            }
+          }
+        }
+      } catch {
+        // non-fatal background sync failure
+      } finally {
+        syncingRef.current = false;
+      }
+    },
+    [roomId, token, accessError, currentUser, reloadRoomMeta, setMessages],
+  );
+
+  // Track latest message timestamp for incremental `?after=` queries.
+  useEffect(() => {
+    const latest = messages[messages.length - 1];
+    lastMessageAtRef.current = latest?.createdAt || undefined;
+  }, [messages]);
+
+  // Signal-only Supabase Realtime Broadcast subscription (zero PII, ~100-200ms).
+  useEffect(() => {
+    const topic = roomMeta?.realtimeTopic;
+    if (!topic || !isSupabaseRealtimeConfigured() || accessError) {
+      queueMicrotask(() => setSupabaseConnected(false));
+      return;
+    }
+
+    const unsubscribe = subscribeToRefreshTopic(
+      topic,
+      (signal: RealtimeRefreshSignal) => {
+        if (signal.type === 'room_state') {
+          void reloadRoomMeta();
+          void syncNewMessages(false, false);
+        } else if (signal.type === 'read') {
+          void syncNewMessages(false, true);
+        } else {
+          void syncNewMessages(true, false);
+        }
+      },
+      (connected) => {
+        setSupabaseConnected(connected);
+      },
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [roomMeta?.realtimeTopic, accessError, reloadRoomMeta, syncNewMessages]);
+
+  const isLiveConnected = supabaseConnected || isConnected;
+
+  // Smart fallback: tab-focus catch-up always, and adaptive polling (3s active -> 10s idle)
+  // ONLY when neither Supabase Realtime nor Socket.io is connected.
+  useEffect(() => {
+    if (!roomId || !token || accessError) return;
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncNewMessages(true, true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    if (isLiveConnected) {
+      return () => {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      };
+    }
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (cancelled) return;
+      const idleMs = Date.now() - lastActivityRef.current;
+      const delayMs = idleMs < 30_000 ? 3_000 : 10_000;
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        if (document.visibilityState === 'visible') {
+          await syncNewMessages(true, false);
+        }
+        schedule();
+      }, delayMs);
+    };
+    schedule();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [roomId, token, accessError, isLiveConnected, syncNewMessages]);
 
   useEffect(() => {
     if (!roomId || !token) return;
@@ -238,6 +370,7 @@ export default function ChatThreadView({
         await reloadRoomMeta();
         return false;
       }
+      lastActivityRef.current = Date.now();
       await reloadRoomMeta();
       return true;
     }
@@ -249,6 +382,7 @@ export default function ChatThreadView({
         if (saved?.id && prev.some((m) => m.id === saved.id)) return prev;
         return [...prev, saved];
       });
+      lastActivityRef.current = Date.now();
       await reloadRoomMeta();
       return true;
     } catch (err: unknown) {
@@ -467,7 +601,7 @@ export default function ChatThreadView({
             <div className="flex items-center gap-1.5 text-[11px] text-text-secondary truncate">
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
-                  isConnected ? 'bg-secondary' : 'bg-amber-star'
+                  isLiveConnected ? 'bg-secondary' : 'bg-amber-star'
                 }`}
               />
               <span className="truncate">
