@@ -264,8 +264,14 @@ export class UploadsService {
     }
 
     if (process.env.VERCEL) {
+      const missingVars: string[] = [];
+      if (!supabaseUrl) missingVars.push('SUPABASE_URL');
+      if (!supabaseServiceKey) missingVars.push('SUPABASE_SERVICE_ROLE_KEY');
+      this.logger.error(
+        `Supabase Storage is not configured on Vercel (missing: ${missingVars.join(', ')})`,
+      );
       throw new InternalServerErrorException(
-        'Supabase Storage is not configured (set SUPABASE_URL, SUPABASE_STORAGE_BUCKET, SUPABASE_PRIVATE_BUCKET, and SUPABASE_SERVICE_ROLE_KEY)',
+        'File storage service is temporarily unavailable. Please try again later.',
       );
     }
 

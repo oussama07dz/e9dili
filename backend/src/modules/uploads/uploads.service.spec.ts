@@ -192,6 +192,18 @@ describe('UploadsService & UploadsController Unit Tests', () => {
           'images',
         ),
       ).rejects.toThrow(InternalServerErrorException);
+
+      await expect(
+        service.saveFile(
+          {
+            originalname: 'photo.png',
+            mimetype: 'image/png',
+            size: PNG_BUFFER.length,
+            buffer: PNG_BUFFER,
+          } as any,
+          'images',
+        ),
+      ).rejects.not.toThrow(/SUPABASE_SERVICE_ROLE_KEY|SUPABASE_URL/);
     } finally {
       if (prevEnv.VERCEL === undefined) delete process.env.VERCEL;
       else process.env.VERCEL = prevEnv.VERCEL;

@@ -1,10 +1,13 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SubmitKycDto {
-  @ApiProperty({ example: '107050012345678901', description: 'Algerian National Identification Number (NIN)' })
+  @ApiProperty({ example: '107050012345678901', description: 'Algerian National Identification Number (18-digit NIN)' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
+  @Matches(/^\d{18}$/, { message: 'NIN must be exactly 18 digits' })
   ninNumber: string;
 
   @ApiProperty({

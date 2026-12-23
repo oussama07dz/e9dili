@@ -306,7 +306,7 @@ export async function submitKyc(data: { ninNumber: string; idCardFrontUrl: strin
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to submit KYC documents');
+    throw new Error(extractApiErrorMessage(errorData, 'Failed to submit KYC documents'));
   }
   return await res.json();
 }

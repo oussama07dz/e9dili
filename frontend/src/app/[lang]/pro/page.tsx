@@ -177,6 +177,17 @@ function ProPortalContent() {
       );
       return;
     }
+    const trimmedNin = ninNumber.trim();
+    if (!/^\d{18}$/.test(trimmedNin)) {
+      setKycError(
+        lang === 'ar'
+          ? 'رقم التعريف الوطني (NIN) يجب أن يتكون من 18 رقماً بالضبط'
+          : lang === 'fr'
+          ? 'Le numéro NIN doit contenir exactement 18 chiffres'
+          : 'National ID Number (NIN) must be exactly 18 digits'
+      );
+      return;
+    }
     if (!cniFrontFile || !cniBackFile) {
       setKycError(
         lang === 'ar'
@@ -203,7 +214,7 @@ function ProPortalContent() {
 
       await submitKyc(
         {
-          ninNumber: ninNumber.trim(),
+          ninNumber: trimmedNin,
           idCardFrontUrl: frontRes.url,
           idCardBackUrl: backRes.url,
           artisanCardUrl,
@@ -901,18 +912,31 @@ function ProPortalContent() {
             ) : (
               <form onSubmit={handleKycSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-primary mb-1">
-                    {lang === 'ar'
-                      ? 'رقم التعريف الوطني (NIN)'
-                      : lang === 'fr'
-                      ? 'Numéro NIN'
-                      : 'National ID Number (NIN)'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-primary">
+                      {lang === 'ar'
+                        ? 'رقم التعريف الوطني (NIN)'
+                        : lang === 'fr'
+                        ? 'Numéro NIN'
+                        : 'National ID Number (NIN)'}
+                    </label>
+                    <span
+                      className={`text-[11px] font-semibold ltr-override ${
+                        ninNumber.length === 18 ? 'text-secondary' : 'text-text-secondary'
+                      }`}
+                    >
+                      {ninNumber.length}/18
+                    </span>
+                  </div>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={18}
+                    pattern="\d{18}"
                     required
                     value={ninNumber}
-                    onChange={(e) => setNinNumber(e.target.value)}
+                    onChange={(e) => setNinNumber(e.target.value.replace(/\D/g, '').slice(0, 18))}
                     placeholder={
                       lang === 'ar'
                         ? 'رقم التعريف الوطني (18 رقماً)'

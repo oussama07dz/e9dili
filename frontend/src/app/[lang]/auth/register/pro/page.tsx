@@ -296,6 +296,16 @@ function ProRegisterContent() {
       );
       return;
     }
+    if (hasAnyKycInput && !/^\d{18}$/.test(ninNumber.trim())) {
+      setError(
+        lang === 'ar'
+          ? 'رقم التعريف الوطني (NIN) يجب أن يتكون من 18 رقماً بالضبط'
+          : lang === 'fr'
+          ? 'Le numéro NIN doit contenir exactement 18 chiffres'
+          : 'National ID Number (NIN) must be exactly 18 digits'
+      );
+      return;
+    }
     if (!agree) {
       setError(
         lang === 'ar'
@@ -871,17 +881,30 @@ function ProRegisterContent() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-primary mb-1">
-                      {lang === 'ar'
-                        ? 'رقم التعريف الوطني (NIN)'
-                        : lang === 'fr'
-                        ? 'Numéro NIN (18 chiffres)'
-                        : 'National ID Number (NIN)'}
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-primary">
+                        {lang === 'ar'
+                          ? 'رقم التعريف الوطني (NIN)'
+                          : lang === 'fr'
+                          ? 'Numéro NIN (18 chiffres)'
+                          : 'National ID Number (NIN)'}
+                      </label>
+                      <span
+                        className={`text-[11px] font-semibold ltr-override ${
+                          ninNumber.length === 18 ? 'text-secondary' : 'text-text-secondary'
+                        }`}
+                      >
+                        {ninNumber.length}/18
+                      </span>
+                    </div>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={18}
+                      pattern="\d{18}"
                       value={ninNumber}
-                      onChange={(e) => setNinNumber(e.target.value)}
+                      onChange={(e) => setNinNumber(e.target.value.replace(/\D/g, '').slice(0, 18))}
                       placeholder={lang === 'ar' ? '18 رقماً' : lang === 'fr' ? '18 chiffres' : '18-digit NIN'}
                       className="w-full min-h-[42px] bg-surface-canvas border border-amber-star/30 rounded-lg px-3.5 text-xs outline-none ltr-override"
                     />
