@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useParams, usePathname, useRouter } from 'next/navigation';
 import { fetchChatRooms, fetchRealtimeTopics, clearAuthSession } from '@/lib/api';
 import {
   isSupabaseRealtimeConfigured,
@@ -10,6 +11,7 @@ import {
 import { useChatInboxEvents, type ChatMessage } from '@/hooks/useSocket';
 import { Language, translations } from '@/lib/translations';
 import { AuthUser, ChatRoomSummary, getErrorStatus } from '@/lib/types';
+import { EqdiliMark } from '@/components/EqdiliMark';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import ChatInboxList from './ChatInboxList';
 import ChatThreadView from './ChatThreadView';
@@ -19,35 +21,31 @@ interface ChatWorkspaceProps {
   activeRoomId?: string;
 }
 
-/**
- * Unified, persistent chat workspace shared identically by CUSTOMER and PRO users.
- * Mounted inside `app/[lang]/chat/layout.tsx` so switching threads never reloads
- * the page, RoleGuard, Header, inbox list, or Realtime subscription.
- */
-export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps) {
+export default function ChatWorkspace({ lang, activeRoomId: propRoomId }: ChatWorkspaceProps) {
+  const params = useParams();
+  const pathname = usePathname();
   const router = useRouter();
   const t = translations[lang] || translations.ar;
+
+  const rawParamRoomId = params?.roomId;
+  const paramRoomId = Array.isArray(rawParamRoomId) ? rawParamRoomId[0] : rawParamRoomId;
+  const activeRoomId = propRoomId || (typeof paramRoomId === 'string' && paramRoomId ? paramRoomId : undefined);
 
   const [token, setToken] = useState<string>('');
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [rooms, setRooms] = useState<ChatRoomSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const activeRoomIdRef = useRef<string | undefined>(activeRoomId);
-  useEffect(() => {
-    activeRoomIdRef.current = activeRoomId;
-  }, [activeRoomId]);
-
-  // In-memory per-room message cache for instant (0ms) switching between conversations.
-  const messageCacheRef = useRef<Map<string, ChatMessage[]>>(new Map());
+  // In-memory cache of messages per room so switching back and forth is instant (0ms).
+  const [messagesCache, setMessagesCache] = useState<Record<string, ChatMessage[]>>({});
 
   const handleUnauthorized = useCallback(() => {
     clearAuthSession();
-    const room = activeRoomIdRef.current;
-    const target = room ? `/${lang}/chat/${room}` : `/${lang}/chat`;
+    const target = activeRoomId ? `/${lang}/chat/${activeRoomId}` : `/${lang}/chat`;
     router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(target)}`);
-  }, [lang, router]);
+  }, [lang, activeRoomId, router]);
 
+  // Load auth + initial rooms list ONCE on entering /chat (never re-runs on room switch).
   useEffect(() => {
     let cancelled = false;
     const savedToken = localStorage.getItem('eqdili_token') || '';
@@ -63,7 +61,10 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
 
     if (!savedToken) {
       queueMicrotask(() => {
-        if (!cancelled) handleUnauthorized();
+        if (!cancelled) {
+          clearAuthSession();
+          router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(pathname || `/${lang}/chat`)}`);
+        }
       });
       return;
     }
@@ -84,7 +85,8 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
       .catch((err: unknown) => {
         if (cancelled) return;
         if (getErrorStatus(err) === 401) {
-          handleUnauthorized();
+          clearAuthSession();
+          router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(pathname || `/${lang}/chat`)}`);
         }
       })
       .finally(() => {
@@ -94,7 +96,8 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
     return () => {
       cancelled = true;
     };
-  }, [handleUnauthorized]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang, router]);
 
   const upsertRoom = useCallback((updated: ChatRoomSummary) => {
     setRooms((prev) => {
@@ -111,28 +114,15 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
     });
   }, []);
 
-  const handleMessagesUpdated = useCallback((roomId: string, nextMessages: ChatMessage[]) => {
-    messageCacheRef.current.set(roomId, nextMessages);
+  const handleMessagesChange = useCallback((roomId: string, nextMessages: ChatMessage[]) => {
+    setMessagesCache((prev) =>
+      prev[roomId] === nextMessages ? prev : { ...prev, [roomId]: nextMessages },
+    );
   }, []);
-
-  const getInitialRoomMeta = useCallback(
-    (roomId: string): ChatRoomSummary | null => rooms.find((r) => r.id === roomId) || null,
-    [rooms],
-  );
-
-  const initialRoomMeta = useMemo(
-    () => (activeRoomId ? getInitialRoomMeta(activeRoomId) : null),
-    [activeRoomId, getInitialRoomMeta],
-  );
-
-  const getCachedMessages = useCallback(
-    (roomId: string): ChatMessage[] | undefined => messageCacheRef.current.get(roomId),
-    [],
-  );
 
   useChatInboxEvents(token, upsertRoom);
 
-  // Signal-only Supabase Realtime subscription for live inbox updates on Vercel serverless.
+  // Persistent signal-only Supabase Realtime subscription for live inbox updates.
   useEffect(() => {
     if (!token || !isSupabaseRealtimeConfigured()) return;
     let cancelled = false;
@@ -172,23 +162,107 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
     };
   }, [token]);
 
-  const role: 'CUSTOMER' | 'PRO' = currentUser?.role === 'PRO' ? 'PRO' : 'CUSTOMER';
+  const isPro = currentUser?.role === 'PRO';
+  const role: 'CUSTOMER' | 'PRO' = isPro ? 'PRO' : 'CUSTOMER';
+  const portalHref = isPro ? `/${lang}/pro` : `/${lang}`;
+  const portalLabel = isPro ? t.chantiers : t.myRequests;
+
+  const totalUnread = useMemo(
+    () => rooms.reduce((sum, r) => sum + (r.unreadCount || 0), 0),
+    [rooms],
+  );
+
+  const activeInitialMeta = useMemo(
+    () => (activeRoomId ? rooms.find((r) => r.id === activeRoomId) || null : null),
+    [activeRoomId, rooms],
+  );
+
+  const activeInitialMessages = activeRoomId ? messagesCache[activeRoomId] : undefined;
+
+  const switchLanguage = (nextLang: Language) => {
+    if (nextLang === lang) return;
+    const segs = (pathname || '').split('/').filter(Boolean);
+    if (['ar', 'fr', 'en'].includes(segs[0])) {
+      segs[0] = nextLang;
+    } else {
+      segs.unshift(nextLang);
+    }
+    router.push('/' + segs.join('/'));
+  };
 
   return (
-    <div className={`min-h-screen bg-surface ${activeRoomId ? 'pb-0' : 'pb-20 md:pb-4'}`}>
-      <div className="max-w-[1440px] mx-auto md:px-4 md:py-3">
-        <div
-          className={`w-full bg-surface-container-lowest md:border md:border-border-subtle md:rounded-2xl md:shadow-sm overflow-hidden flex ${
-            activeRoomId
-              ? 'h-[100dvh] md:h-[calc(100dvh-5.5rem)] min-h-[520px]'
-              : 'h-[calc(100dvh-8.25rem)] md:h-[calc(100dvh-5.5rem)] min-h-[520px]'
-          }`}
-        >
-          {/* Conversation List Pane: full width on mobile /chat, persistent sidebar on lg+ */}
+    <div className="h-dvh flex flex-col bg-surface text-on-surface overflow-hidden">
+      {/* Unified Compact Top Bar — IDENTICAL for Customer & Artisan */}
+      <header className="shrink-0 z-30 bg-surface-container-lowest border-b border-border-subtle">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <Link
+              href={portalHref}
+              className="flex items-center gap-2 rounded-lg px-1 py-1 shrink-0 hover:opacity-90 transition-opacity"
+            >
+              <EqdiliMark className="w-8 h-8 shrink-0" />
+              <span className="text-base sm:text-lg font-bold tracking-tight text-primary hidden sm:inline">
+                {t.brand}
+              </span>
+            </Link>
+
+            <span className="h-5 w-px bg-border-subtle hidden sm:inline-block" />
+
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-sm sm:text-base font-bold text-primary truncate">
+                {t.messagesNav}
+              </span>
+              {totalUnread > 0 && (
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-container text-on-primary text-[10px] font-bold flex items-center justify-center shrink-0">
+                  {totalUnread > 99 ? '99+' : totalUnread}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href={portalHref}
+              className="min-h-[36px] px-3 rounded-lg border border-border-subtle bg-surface-subtle hover:bg-surface-container-high text-xs font-semibold text-primary flex items-center gap-1.5 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {isPro ? 'work' : 'assignment'}
+              </span>
+              <span className="hidden sm:inline">{portalLabel}</span>
+            </Link>
+
+            <div className="flex items-center border border-border-subtle rounded-lg p-0.5 bg-surface-subtle text-[11px]">
+              {(['ar', 'fr', 'en'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => switchLanguage(code)}
+                  className={`px-2 py-1 rounded-md font-semibold transition-all cursor-pointer ${
+                    lang === code
+                      ? 'bg-surface-canvas text-primary shadow-xs'
+                      : 'text-text-secondary hover:text-primary'
+                  }`}
+                >
+                  {code === 'ar' ? 'ع' : code.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Unified Split-Pane Workspace — IDENTICAL dimensions for Customer & Artisan */}
+      <div
+        className={`flex-1 min-h-0 w-full max-w-[1440px] mx-auto md:px-4 md:py-3 flex flex-col ${
+          activeRoomId ? 'pb-0' : 'pb-16 md:pb-3'
+        }`}
+      >
+        <div className="flex-1 min-h-0 w-full bg-surface-container-lowest border-y md:border border-border-subtle md:rounded-2xl overflow-hidden flex">
+          {/* Conversation List Pane: full width on mobile /chat, fixed sidebar on lg+ */}
           <aside
             className={`${
               activeRoomId ? 'hidden lg:flex' : 'flex'
-            } w-full lg:w-[360px] xl:w-[390px] shrink-0 border-e border-border-subtle flex-col min-h-0`}
+            } w-full lg:w-[360px] xl:w-[380px] shrink-0 border-e border-border-subtle flex-col min-h-0`}
           >
             <ChatInboxList
               lang={lang}
@@ -212,9 +286,9 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
                 roomId={activeRoomId}
                 token={token}
                 currentUser={currentUser}
-                initialRoomMeta={initialRoomMeta}
-                getCachedMessages={getCachedMessages}
-                onMessagesUpdated={handleMessagesUpdated}
+                initialRoomMeta={activeInitialMeta}
+                initialMessages={activeInitialMessages}
+                onMessagesChange={handleMessagesChange}
                 onRoomUpdated={upsertRoom}
                 onUnauthorized={handleUnauthorized}
               />
@@ -232,6 +306,8 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
           </section>
         </div>
       </div>
+
+      {/* Same mobile bottom nav ONLY on /chat inbox list (hidden in thread view for full height) */}
       {!activeRoomId && <MobileBottomNav lang={lang} activeTab="messages" />}
     </div>
   );

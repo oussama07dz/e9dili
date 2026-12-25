@@ -41,8 +41,8 @@ interface ChatThreadViewProps {
   token: string;
   currentUser: AuthUser | null;
   initialRoomMeta?: ChatRoomSummary | null;
-  getCachedMessages?: (roomId: string) => ChatMessage[] | undefined;
-  onMessagesUpdated?: (roomId: string, messages: ChatMessage[]) => void;
+  initialMessages?: ChatMessage[];
+  onMessagesChange?: (roomId: string, messages: ChatMessage[]) => void;
   onRoomUpdated?: (room: ChatRoomSummary) => void;
   onUnauthorized?: () => void;
 }
@@ -52,23 +52,17 @@ export default function ChatThreadView({
   roomId,
   token,
   currentUser,
-  initialRoomMeta,
-  getCachedMessages,
-  onMessagesUpdated,
+  initialRoomMeta = null,
+  initialMessages,
+  onMessagesChange,
   onRoomUpdated,
   onUnauthorized,
 }: ChatThreadViewProps) {
   const t = translations[lang] || translations.ar;
 
-  const [initialCachedMessages] = useState<ChatMessage[] | undefined>(() =>
-    getCachedMessages?.(roomId),
-  );
-  const [roomMeta, setRoomMeta] = useState<ChatRoomSummary | null>(
-    () => initialRoomMeta || null,
-  );
-  const [loadingRoom, setLoadingRoom] = useState<boolean>(
-    () => !(initialRoomMeta && initialCachedMessages !== undefined),
-  );
+  const hasCachedMessages = Array.isArray(initialMessages);
+  const [roomMeta, setRoomMeta] = useState<ChatRoomSummary | null>(initialRoomMeta);
+  const [loadingRoom, setLoadingRoom] = useState(!hasCachedMessages && !initialRoomMeta);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [accessStatus, setAccessStatus] = useState<number | null>(null);
 
@@ -89,7 +83,6 @@ export default function ChatThreadView({
   const lastMessageAtRef = useRef<string | undefined>(undefined);
   const lastActivityRef = useRef<number>(0);
   const syncingRef = useRef<boolean>(false);
-  const initialRoomMetaRef = useRef<ChatRoomSummary | null | undefined>(initialRoomMeta);
 
   const {
     isRecording,
@@ -125,7 +118,7 @@ export default function ChatThreadView({
     accessError ? '' : token,
     currentUser?.id,
     handleSocketRoomUpdated,
-    initialCachedMessages,
+    initialMessages,
   );
 
   const reloadRoomMeta = useCallback(async () => {
@@ -182,14 +175,14 @@ export default function ChatThreadView({
     [roomId, token, accessError, currentUser, reloadRoomMeta, setMessages],
   );
 
-  // Track latest message timestamp for incremental `?after=` queries and keep cache warm.
+  // Track latest message timestamp for incremental `?after=` queries and keep parent cache warm.
   useEffect(() => {
     const latest = messages[messages.length - 1];
     lastMessageAtRef.current = latest?.createdAt || undefined;
-    if (!loadingRoom && !accessError) {
-      onMessagesUpdated?.(roomId, messages);
+    if (messages.length > 0) {
+      onMessagesChange?.(roomId, messages);
     }
-  }, [messages, loadingRoom, accessError, roomId, onMessagesUpdated]);
+  }, [roomId, messages, onMessagesChange]);
 
   // Signal-only Supabase Realtime Broadcast subscription (zero PII, ~100-200ms).
   useEffect(() => {
@@ -267,42 +260,38 @@ export default function ChatThreadView({
   useEffect(() => {
     if (!roomId || !token) return;
     let cancelled = false;
-    const cached = getCachedMessages?.(roomId);
-    const hasWarmCache = Boolean(initialRoomMetaRef.current && cached !== undefined);
-    const afterCursor =
-      cached && cached.length > 0 ? cached[cached.length - 1]?.createdAt : undefined;
+    const hadCache = Array.isArray(initialMessages);
+    queueMicrotask(() => {
+      if (!cancelled) {
+        if (!hadCache) setLoadingRoom(true);
+        setAccessError(null);
+        setAccessStatus(null);
+        setComposerError(null);
+      }
+    });
 
-    if (!hasWarmCache) {
-      queueMicrotask(() => {
-        if (!cancelled) {
-          setLoadingRoom(true);
-          setAccessError(null);
-          setAccessStatus(null);
-          setComposerError(null);
-        }
-      });
-    }
+    const latestCachedAt = hadCache
+      ? initialMessages[initialMessages.length - 1]?.createdAt
+      : undefined;
 
     Promise.all([
       fetchChatRoomById(roomId, token),
-      fetchChatRoomMessages(roomId, token, 50, hasWarmCache ? afterCursor : undefined),
+      fetchChatRoomMessages(roomId, token, 50, latestCachedAt),
     ])
       .then(([meta, history]: [ChatRoomSummary, ChatMessage[]]) => {
         if (cancelled) return;
         setRoomMeta(meta);
         onRoomUpdated?.(meta);
-        if (Array.isArray(history)) {
-          if (hasWarmCache && afterCursor) {
-            if (history.length > 0) {
-              setMessages((prev) => {
-                const seen = new Set(prev.map((m) => m.id));
-                const additions = history.filter((m) => m.id && !seen.has(m.id));
-                return additions.length > 0 ? [...prev, ...additions] : prev;
-              });
-            }
-          } else {
-            setMessages(history);
+        if (hadCache) {
+          if (Array.isArray(history) && history.length > 0) {
+            setMessages((prev) => {
+              const seen = new Set(prev.map((m) => m.id));
+              const additions = history.filter((m) => m.id && !seen.has(m.id));
+              return additions.length > 0 ? [...prev, ...additions] : prev;
+            });
           }
+        } else {
+          setMessages(Array.isArray(history) ? history : []);
         }
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('chat-unread-refresh'));
@@ -357,7 +346,8 @@ export default function ChatThreadView({
     return () => {
       cancelled = true;
     };
-  }, [roomId, token, lang, getCachedMessages, onRoomUpdated, onUnauthorized, setMessages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, token, lang, onRoomUpdated, onUnauthorized, setMessages]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
