@@ -36,13 +36,11 @@ export default function Header({ lang }: { lang: Language }) {
   const currentUser = useStoredUser(true);
   const segments = (pathname || '').split('/').filter(Boolean);
   const subRoute = segments.slice(1).join('/');
-  const isChatRoute = subRoute === 'chat' || subRoute.startsWith('chat/');
   const isWorkspaceShellRoute =
     subRoute === 'pro' ||
     subRoute.startsWith('pro/') ||
     subRoute === 'admin' ||
-    subRoute.startsWith('admin/') ||
-    (isChatRoute && currentUser?.role === 'PRO');
+    subRoute.startsWith('admin/');
 
   const canUseChat =
     !isWorkspaceShellRoute &&

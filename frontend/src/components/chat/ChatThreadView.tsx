@@ -40,6 +40,9 @@ interface ChatThreadViewProps {
   roomId: string;
   token: string;
   currentUser: AuthUser | null;
+  initialRoomMeta?: ChatRoomSummary | null;
+  getCachedMessages?: (roomId: string) => ChatMessage[] | undefined;
+  onMessagesUpdated?: (roomId: string, messages: ChatMessage[]) => void;
   onRoomUpdated?: (room: ChatRoomSummary) => void;
   onUnauthorized?: () => void;
 }
@@ -49,13 +52,23 @@ export default function ChatThreadView({
   roomId,
   token,
   currentUser,
+  initialRoomMeta,
+  getCachedMessages,
+  onMessagesUpdated,
   onRoomUpdated,
   onUnauthorized,
 }: ChatThreadViewProps) {
   const t = translations[lang] || translations.ar;
 
-  const [roomMeta, setRoomMeta] = useState<ChatRoomSummary | null>(null);
-  const [loadingRoom, setLoadingRoom] = useState(true);
+  const [initialCachedMessages] = useState<ChatMessage[] | undefined>(() =>
+    getCachedMessages?.(roomId),
+  );
+  const [roomMeta, setRoomMeta] = useState<ChatRoomSummary | null>(
+    () => initialRoomMeta || null,
+  );
+  const [loadingRoom, setLoadingRoom] = useState<boolean>(
+    () => !(initialRoomMeta && initialCachedMessages !== undefined),
+  );
   const [accessError, setAccessError] = useState<string | null>(null);
   const [accessStatus, setAccessStatus] = useState<number | null>(null);
 
@@ -76,6 +89,7 @@ export default function ChatThreadView({
   const lastMessageAtRef = useRef<string | undefined>(undefined);
   const lastActivityRef = useRef<number>(0);
   const syncingRef = useRef<boolean>(false);
+  const initialRoomMetaRef = useRef<ChatRoomSummary | null | undefined>(initialRoomMeta);
 
   const {
     isRecording,
@@ -111,6 +125,7 @@ export default function ChatThreadView({
     accessError ? '' : token,
     currentUser?.id,
     handleSocketRoomUpdated,
+    initialCachedMessages,
   );
 
   const reloadRoomMeta = useCallback(async () => {
@@ -167,11 +182,14 @@ export default function ChatThreadView({
     [roomId, token, accessError, currentUser, reloadRoomMeta, setMessages],
   );
 
-  // Track latest message timestamp for incremental `?after=` queries.
+  // Track latest message timestamp for incremental `?after=` queries and keep cache warm.
   useEffect(() => {
     const latest = messages[messages.length - 1];
     lastMessageAtRef.current = latest?.createdAt || undefined;
-  }, [messages]);
+    if (!loadingRoom && !accessError) {
+      onMessagesUpdated?.(roomId, messages);
+    }
+  }, [messages, loadingRoom, accessError, roomId, onMessagesUpdated]);
 
   // Signal-only Supabase Realtime Broadcast subscription (zero PII, ~100-200ms).
   useEffect(() => {
@@ -249,24 +267,43 @@ export default function ChatThreadView({
   useEffect(() => {
     if (!roomId || !token) return;
     let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setLoadingRoom(true);
-        setAccessError(null);
-        setAccessStatus(null);
-        setComposerError(null);
-      }
-    });
+    const cached = getCachedMessages?.(roomId);
+    const hasWarmCache = Boolean(initialRoomMetaRef.current && cached !== undefined);
+    const afterCursor =
+      cached && cached.length > 0 ? cached[cached.length - 1]?.createdAt : undefined;
+
+    if (!hasWarmCache) {
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setLoadingRoom(true);
+          setAccessError(null);
+          setAccessStatus(null);
+          setComposerError(null);
+        }
+      });
+    }
 
     Promise.all([
       fetchChatRoomById(roomId, token),
-      fetchChatRoomMessages(roomId, token),
+      fetchChatRoomMessages(roomId, token, 50, hasWarmCache ? afterCursor : undefined),
     ])
       .then(([meta, history]: [ChatRoomSummary, ChatMessage[]]) => {
         if (cancelled) return;
         setRoomMeta(meta);
         onRoomUpdated?.(meta);
-        setMessages(Array.isArray(history) ? history : []);
+        if (Array.isArray(history)) {
+          if (hasWarmCache && afterCursor) {
+            if (history.length > 0) {
+              setMessages((prev) => {
+                const seen = new Set(prev.map((m) => m.id));
+                const additions = history.filter((m) => m.id && !seen.has(m.id));
+                return additions.length > 0 ? [...prev, ...additions] : prev;
+              });
+            }
+          } else {
+            setMessages(history);
+          }
+        }
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('chat-unread-refresh'));
         }
@@ -320,7 +357,7 @@ export default function ChatThreadView({
     return () => {
       cancelled = true;
     };
-  }, [roomId, token, lang, onRoomUpdated, onUnauthorized, setMessages]);
+  }, [roomId, token, lang, getCachedMessages, onRoomUpdated, onUnauthorized, setMessages]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

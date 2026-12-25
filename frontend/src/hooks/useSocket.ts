@@ -53,9 +53,12 @@ export function useChatSocket(
   token: string,
   currentUserId?: string,
   onRoomUpdated?: (room: ChatRoomSummary) => void,
+  initialMessages?: ChatMessage[],
 ) {
   const [isConnected, setIsConnected] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    Array.isArray(initialMessages) ? initialMessages : [],
+  );
   const [isTyping, setIsTyping] = useState(false);
   const [socketError, setSocketError] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);

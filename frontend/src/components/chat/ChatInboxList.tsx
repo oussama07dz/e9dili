@@ -151,15 +151,6 @@ export default function ChatInboxList({
               {rooms.length} {t.chatAllCount}
             </p>
           </div>
-          {role === 'PRO' && (
-            <Link
-              href={`/${lang}/pro`}
-              className="min-h-[34px] px-3 rounded-lg border border-border-strong bg-surface-canvas text-xs font-semibold text-primary hover:bg-surface-subtle flex items-center gap-1 shrink-0"
-            >
-              <span className="material-symbols-outlined text-[16px]">work</span>
-              <span>{t.chatBrowseLeads}</span>
-            </Link>
-          )}
         </div>
 
         <div className="relative">

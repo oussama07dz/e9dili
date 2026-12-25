@@ -1,16 +1,15 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { fetchChatRooms, fetchRealtimeTopics, clearAuthSession } from '@/lib/api';
 import {
   isSupabaseRealtimeConfigured,
   subscribeToRefreshTopic,
 } from '@/lib/supabase-realtime';
-import { useChatInboxEvents } from '@/hooks/useSocket';
+import { useChatInboxEvents, type ChatMessage } from '@/hooks/useSocket';
 import { Language, translations } from '@/lib/translations';
 import { AuthUser, ChatRoomSummary, getErrorStatus } from '@/lib/types';
-import ProShell from '@/components/ProShell';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import ChatInboxList from './ChatInboxList';
 import ChatThreadView from './ChatThreadView';
@@ -20,6 +19,11 @@ interface ChatWorkspaceProps {
   activeRoomId?: string;
 }
 
+/**
+ * Unified, persistent chat workspace shared identically by CUSTOMER and PRO users.
+ * Mounted inside `app/[lang]/chat/layout.tsx` so switching threads never reloads
+ * the page, RoleGuard, Header, inbox list, or Realtime subscription.
+ */
 export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps) {
   const router = useRouter();
   const t = translations[lang] || translations.ar;
@@ -29,11 +33,20 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
   const [rooms, setRooms] = useState<ChatRoomSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const activeRoomIdRef = useRef<string | undefined>(activeRoomId);
+  useEffect(() => {
+    activeRoomIdRef.current = activeRoomId;
+  }, [activeRoomId]);
+
+  // In-memory per-room message cache for instant (0ms) switching between conversations.
+  const messageCacheRef = useRef<Map<string, ChatMessage[]>>(new Map());
+
   const handleUnauthorized = useCallback(() => {
     clearAuthSession();
-    const target = activeRoomId ? `/${lang}/chat/${activeRoomId}` : `/${lang}/chat`;
+    const room = activeRoomIdRef.current;
+    const target = room ? `/${lang}/chat/${room}` : `/${lang}/chat`;
     router.replace(`/${lang}/auth/login?redirect=${encodeURIComponent(target)}`);
-  }, [lang, activeRoomId, router]);
+  }, [lang, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +111,25 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
     });
   }, []);
 
+  const handleMessagesUpdated = useCallback((roomId: string, nextMessages: ChatMessage[]) => {
+    messageCacheRef.current.set(roomId, nextMessages);
+  }, []);
+
+  const getInitialRoomMeta = useCallback(
+    (roomId: string): ChatRoomSummary | null => rooms.find((r) => r.id === roomId) || null,
+    [rooms],
+  );
+
+  const initialRoomMeta = useMemo(
+    () => (activeRoomId ? getInitialRoomMeta(activeRoomId) : null),
+    [activeRoomId, getInitialRoomMeta],
+  );
+
+  const getCachedMessages = useCallback(
+    (roomId: string): ChatMessage[] | undefined => messageCacheRef.current.get(roomId),
+    [],
+  );
+
   useChatInboxEvents(token, upsertRoom);
 
   // Signal-only Supabase Realtime subscription for live inbox updates on Vercel serverless.
@@ -140,76 +172,66 @@ export default function ChatWorkspace({ lang, activeRoomId }: ChatWorkspaceProps
     };
   }, [token]);
 
-  const isPro = currentUser?.role === 'PRO';
-  const role: 'CUSTOMER' | 'PRO' = isPro ? 'PRO' : 'CUSTOMER';
-
-  const workspaceBody = (
-    <div
-      className={`w-full bg-surface-container-lowest border border-border-subtle rounded-none md:rounded-2xl overflow-hidden flex ${
-        isPro
-          ? 'h-[calc(100vh-11rem)] md:h-[calc(100vh-7.5rem)] min-h-[520px]'
-          : activeRoomId
-          ? 'h-screen md:h-[calc(100vh-5.5rem)] max-w-[1360px] mx-auto md:my-2 min-h-[520px]'
-          : 'h-[calc(100vh-8rem)] md:h-[calc(100vh-5.5rem)] max-w-[1360px] mx-auto md:my-2 min-h-[520px]'
-      }`}
-    >
-      {/* Conversation List Pane: full width on mobile /chat, fixed sidebar on lg+ */}
-      <aside
-        className={`${
-          activeRoomId ? 'hidden lg:flex' : 'flex'
-        } w-full lg:w-[360px] xl:w-[390px] shrink-0 border-e border-border-subtle flex-col min-h-0`}
-      >
-        <ChatInboxList
-          lang={lang}
-          role={role}
-          rooms={rooms}
-          activeRoomId={activeRoomId}
-          loading={loading}
-        />
-      </aside>
-
-      {/* Active Thread Pane */}
-      <section
-        className={`${
-          activeRoomId ? 'flex' : 'hidden lg:flex'
-        } flex-1 min-w-0 flex-col min-h-0`}
-      >
-        {activeRoomId && token ? (
-          <ChatThreadView
-            key={activeRoomId}
-            lang={lang}
-            roomId={activeRoomId}
-            token={token}
-            currentUser={currentUser}
-            onRoomUpdated={upsertRoom}
-            onUnauthorized={handleUnauthorized}
-          />
-        ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-surface-warm/40 space-y-3">
-            <div className="w-16 h-16 rounded-full bg-surface-tint-teal text-secondary flex items-center justify-center">
-              <span className="material-symbols-outlined text-[32px]">forum</span>
-            </div>
-            <h2 className="text-lg font-bold text-primary">{t.chatSelectPromptTitle}</h2>
-            <p className="text-sm text-text-secondary max-w-sm leading-relaxed">
-              {t.chatSelectPromptSub}
-            </p>
-          </div>
-        )}
-      </section>
-    </div>
-  );
-
-  if (isPro) {
-    return (
-      <ProShell lang={lang} activeNav="messages">
-        {workspaceBody}
-      </ProShell>
-    );
-  }
+  const role: 'CUSTOMER' | 'PRO' = currentUser?.role === 'PRO' ? 'PRO' : 'CUSTOMER';
 
   return (
-    <div className={`min-h-screen bg-surface ${activeRoomId ? 'pb-0' : 'pb-20 md:pb-6'}`}>
-      <div className="md:px-4">{workspaceBody}</div>
+    <div className={`min-h-screen bg-surface ${activeRoomId ? 'pb-0' : 'pb-20 md:pb-4'}`}>
+      <div className="max-w-[1440px] mx-auto md:px-4 md:py-3">
+        <div
+          className={`w-full bg-surface-container-lowest md:border md:border-border-subtle md:rounded-2xl md:shadow-sm overflow-hidden flex ${
+            activeRoomId
+              ? 'h-[100dvh] md:h-[calc(100dvh-5.5rem)] min-h-[520px]'
+              : 'h-[calc(100dvh-8.25rem)] md:h-[calc(100dvh-5.5rem)] min-h-[520px]'
+          }`}
+        >
+          {/* Conversation List Pane: full width on mobile /chat, persistent sidebar on lg+ */}
+          <aside
+            className={`${
+              activeRoomId ? 'hidden lg:flex' : 'flex'
+            } w-full lg:w-[360px] xl:w-[390px] shrink-0 border-e border-border-subtle flex-col min-h-0`}
+          >
+            <ChatInboxList
+              lang={lang}
+              role={role}
+              rooms={rooms}
+              activeRoomId={activeRoomId}
+              loading={loading}
+            />
+          </aside>
+
+          {/* Active Thread Pane */}
+          <section
+            className={`${
+              activeRoomId ? 'flex' : 'hidden lg:flex'
+            } flex-1 min-w-0 flex-col min-h-0`}
+          >
+            {activeRoomId && token ? (
+              <ChatThreadView
+                key={activeRoomId}
+                lang={lang}
+                roomId={activeRoomId}
+                token={token}
+                currentUser={currentUser}
+                initialRoomMeta={initialRoomMeta}
+                getCachedMessages={getCachedMessages}
+                onMessagesUpdated={handleMessagesUpdated}
+                onRoomUpdated={upsertRoom}
+                onUnauthorized={handleUnauthorized}
+              />
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-surface-warm/40 space-y-3">
+                <div className="w-16 h-16 rounded-full bg-surface-tint-teal text-secondary flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[32px]">forum</span>
+                </div>
+                <h2 className="text-lg font-bold text-primary">{t.chatSelectPromptTitle}</h2>
+                <p className="text-sm text-text-secondary max-w-sm leading-relaxed">
+                  {t.chatSelectPromptSub}
+                </p>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
       {!activeRoomId && <MobileBottomNav lang={lang} activeTab="messages" />}
     </div>
   );
