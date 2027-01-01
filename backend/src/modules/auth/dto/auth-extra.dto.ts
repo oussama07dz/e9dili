@@ -1,4 +1,14 @@
-import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsEmail,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class GoogleAuthDto {
@@ -73,4 +83,35 @@ export class ChangePasswordDto {
   @MinLength(8)
   @MaxLength(128)
   newPassword: string;
+}
+
+export class VerifyEmailDto {
+  @ApiPropertyOptional({
+    example: 'user@example.com',
+    description: 'Required when calling without an authenticated session',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsEmail()
+  @MaxLength(160)
+  email?: string;
+
+  @ApiProperty({ example: '123456', description: '6-digit verification code' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^\d{6}$/, { message: 'Verification code must be a 6-digit number' })
+  code: string;
+}
+
+export class ResendVerificationDto {
+  @ApiPropertyOptional({
+    example: 'user@example.com',
+    description: 'Required when calling without an authenticated session',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsEmail()
+  @MaxLength(160)
+  email?: string;
 }

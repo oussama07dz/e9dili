@@ -10,6 +10,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { MatchingService } from '../matching/matching.service';
 import { CreateOrUpdateProProfileDto } from './dto/create-pro-profile.dto';
 import { normalizeAlgerianPhone } from '../../common/utils/phone.util';
+import { computePasswordVersion } from '../../common/utils/env.util';
 import { KycStatus, PaymentGateway, TransactionType, UserRole } from '@prisma/client';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -126,7 +127,7 @@ export class ProService {
     const { upgradedToPro, userRecord } = await this.prisma.$transaction(async (tx) => {
       const existingUser = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, role: true, phoneNumber: true },
+        select: { id: true, email: true, role: true, phoneNumber: true, passwordHash: true },
       });
       if (!existingUser) {
         throw new NotFoundException('User not found');
@@ -257,6 +258,7 @@ export class ProService {
         sub: userRecord.id,
         email: userRecord.email,
         role: UserRole.PRO,
+        pver: computePasswordVersion(userRecord.passwordHash),
       });
       return {
         ...updatedProfile,

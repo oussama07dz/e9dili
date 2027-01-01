@@ -5,11 +5,13 @@ import { ProService } from './pro.service';
 import { PrismaService } from '../../database/prisma.service';
 import { MatchingService } from '../matching/matching.service';
 import { KycStatus, PaymentGateway, TransactionType, UserRole } from '@prisma/client';
+import { computePasswordVersion } from '../../common/utils/env.util';
 
 describe('ProService Unit Tests', () => {
   let service: ProService;
   let prisma: any;
   let matchingService: any;
+  let jwtService: any;
 
   beforeEach(async () => {
     prisma = {
@@ -28,12 +30,14 @@ describe('ProService Unit Tests', () => {
       getLeadsForPro: jest.fn().mockResolvedValue([{ id: 'lead-1' }]),
     };
 
+    jwtService = { sign: jest.fn().mockReturnValue('pro-jwt') };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ProService,
         { provide: PrismaService, useValue: prisma },
         { provide: MatchingService, useValue: matchingService },
-        { provide: JwtService, useValue: { sign: jest.fn().mockReturnValue('pro-jwt') } },
+        { provide: JwtService, useValue: jwtService },
       ],
     }).compile();
 
@@ -178,5 +182,44 @@ describe('ProService Unit Tests', () => {
         data: expect.objectContaining({ kycStatus: KycStatus.PENDING }),
       }),
     );
+  });
+
+  it('should include pver claim when signing JWT after Customer-to-Pro upgrade', async () => {
+    prisma.commune.findUnique.mockResolvedValue({
+      id: 1,
+      wilayaCode: 7,
+      latitude: 34.85,
+      longitude: 5.72,
+      isActive: true,
+      wilaya: { code: 7, isActive: true },
+    });
+    prisma.service.findMany.mockResolvedValue([{ id: 'srv-1' }]);
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'cust-upgrade-1',
+      email: 'upgrade@example.com',
+      phoneNumber: '+213661234567',
+      role: UserRole.CUSTOMER,
+      passwordHash: '$2b$10$examplehashvalue',
+    });
+    prisma.serviceRequest.count.mockResolvedValue(0);
+    prisma.proProfile.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'pro-new-1', walletBalanceCredits: 100 });
+    prisma.proProfile.create.mockResolvedValue({ id: 'pro-new-1', walletBalanceCredits: 100 });
+
+    const res: any = await service.createOrUpdateProfile('cust-upgrade-1', {
+      businessName: 'Upgraded Pro',
+      wilayaCode: 7,
+      communeId: 1,
+      serviceSlugs: ['plomberie-generale'],
+    });
+
+    expect(jwtService.sign).toHaveBeenCalledWith({
+      sub: 'cust-upgrade-1',
+      email: 'upgrade@example.com',
+      role: UserRole.PRO,
+      pver: computePasswordVersion('$2b$10$examplehashvalue'),
+    });
+    expect(res.accessToken).toBe('pro-jwt');
   });
 });
