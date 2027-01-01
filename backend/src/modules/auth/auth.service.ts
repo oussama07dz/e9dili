@@ -23,8 +23,6 @@ import {
 } from './otp.service';
 import {
   computePasswordVersion,
-  escapeHtml,
-  getPrimaryFrontendUrl,
   getResetTokenSecret,
 } from '../../common/utils/env.util';
 import { RegisterDto } from './dto/register.dto';
@@ -53,6 +51,8 @@ import {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESET_TOKEN_AUDIENCE = 'eqdili-pwd-reset';
+const GENERIC_FORGOT_PASSWORD_MESSAGE =
+  'If an account exists, a password reset code has been dispatched.';
 const GENERIC_RESEND_MESSAGE =
   'If an unverified account exists for this email, a verification code has been sent.';
 
@@ -455,51 +455,172 @@ export class AuthService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
+    const normalizedEmail = dto.email.toLowerCase().trim();
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email.toLowerCase().trim() },
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        languagePref: true,
+        isActive: true,
+      },
     });
 
-    // Security best practice: don't reveal if user exists
-    if (!user || !user.email) {
-      return { success: true, message: 'If an account exists, a password reset link has been dispatched.' };
+    // Security best practice: don't reveal if user exists, is disabled, or hits rate limits
+    if (!user || !user.email || user.isActive === false) {
+      return { success: true, message: GENERIC_FORGOT_PASSWORD_MESSAGE };
     }
 
-    // Distinct signing secret + audience + password-hash fingerprint makes tokens single-use
-    const resetToken = this.jwtService.sign(
-      {
-        sub: user.id,
-        purpose: 'pwd_reset',
-        phf: computePasswordVersion(user.passwordHash),
-      },
-      {
-        secret: getResetTokenSecret(),
-        audience: RESET_TOKEN_AUDIENCE,
-        expiresIn: '1h',
-      },
+    const issued = await this.otpService.issueVerificationCode(
+      user.id,
+      normalizedEmail,
+      VerificationPurpose.PASSWORD_RESET,
     );
 
-    const resetLocale = ['ar', 'fr', 'en'].includes(user.languagePref) ? user.languagePref : 'fr';
-    const resetLink = `${getPrimaryFrontendUrl()}/${resetLocale}/auth/reset-password?token=${encodeURIComponent(resetToken)}`;
+    if (issued.issued) {
+      const issuedOk = issued as IssueOtpSuccess;
+      await this.sendPasswordResetOtpEmailSafely(
+        user.id,
+        normalizedEmail,
+        issuedOk.code,
+        user.languagePref,
+        issuedOk.expiresMinutes,
+      );
+    } else {
+      const failure = issued as IssueOtpFailure;
+      this.logger.warn(
+        `Skipped password reset OTP for user ${user.id}: ${failure.reason}`,
+      );
+    }
 
-    await this.notificationsService.sendEmail(
-      user.email,
-      'Réinitialisation de votre mot de passe Eqdili',
-      `<div style="font-family: sans-serif; padding: 20px;">
-        <h2>Réinitialisation de mot de passe</h2>
-        <p>Bonjour ${escapeHtml(user.fullName)},</p>
-        <p>Vous avez demandé la réinitialisation de votre mot de passe sur Eqdili.</p>
-        <p><a href="${escapeHtml(resetLink)}" style="background: #004D40; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Réinitialiser mon mot de passe</a></p>
-        <p style="color: #666; font-size: 12px;">Ce lien expire dans 60 minutes.</p>
-      </div>`,
-    );
-
-    return { success: true, message: 'If an account exists, a password reset link has been dispatched.' };
+    return { success: true, message: GENERIC_FORGOT_PASSWORD_MESSAGE };
   }
 
   async resetPassword(dto: ResetPasswordDto) {
+    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : '';
+    const trimmedCode = dto.code ? dto.code.trim() : '';
+    const trimmedToken = dto.token ? dto.token.trim() : '';
+    const hasOtp = Boolean(normalizedEmail && trimmedCode);
+    const hasToken = Boolean(trimmedToken);
+
+    if (!hasOtp && !hasToken) {
+      throw new BadRequestException(
+        'Either email and reset code, or a reset token, is required',
+      );
+    }
+
+    if (hasOtp) {
+      return this.resetPasswordWithOtp(normalizedEmail, trimmedCode, dto.newPassword);
+    }
+
+    return this.resetPasswordWithLegacyToken(trimmedToken, dto.newPassword);
+  }
+
+  private async resetPasswordWithOtp(
+    normalizedEmail: string,
+    code: string,
+    newPassword: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        emailVerifiedAt: true,
+        isActive: true,
+      },
+    });
+
+    if (!user || !user.email || user.isActive === false) {
+      throw new BadRequestException({
+        message: 'Invalid or expired reset code',
+        code: 'OTP_INVALID',
+      });
+    }
+
+    // Do NOT throw inside $transaction so failed-attempt increments commit atomically
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const consumeResult = await this.otpService.consumeVerificationCode(
+        user.id,
+        normalizedEmail,
+        VerificationPurpose.PASSWORD_RESET,
+        code,
+        tx,
+      );
+      if (!consumeResult.consumed) {
+        return { consumeResult };
+      }
+
+      const now = new Date();
+      const salt = await bcrypt.genSalt(10);
+      const passwordHash = await bcrypt.hash(newPassword, salt);
+
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          emailVerifiedAt: user.emailVerifiedAt ?? now,
+        },
+      });
+
+      await tx.verificationCode.updateMany({
+        where: {
+          userId: user.id,
+          purpose: VerificationPurpose.PASSWORD_RESET,
+          consumedAt: null,
+        },
+        data: {
+          consumedAt: now,
+        },
+      });
+
+      return { consumeResult };
+    });
+
+    if (!outcome.consumeResult.consumed) {
+      const { reason, remainingAttempts } = outcome.consumeResult as ConsumeOtpFailure;
+      if (reason === 'MAX_ATTEMPTS') {
+        throw new HttpException(
+          {
+            message: 'Too many invalid attempts. Please request a new reset code.',
+            code: 'OTP_LOCKED',
+            remainingAttempts: 0,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      if (reason === 'EXPIRED') {
+        throw new BadRequestException({
+          message: 'Reset code has expired. Please request a new code.',
+          code: 'OTP_EXPIRED',
+        });
+      }
+      if (reason === 'ALREADY_CONSUMED') {
+        throw new BadRequestException({
+          message: 'Reset code has already been used. Please request a new code.',
+          code: 'OTP_USED',
+        });
+      }
+      if (reason === 'INVALID_CODE') {
+        throw new BadRequestException({
+          message: 'Invalid reset code',
+          code: 'OTP_INVALID',
+          remainingAttempts,
+        });
+      }
+      throw new BadRequestException({
+        message: 'Invalid or expired reset code',
+        code: 'OTP_INVALID',
+      });
+    }
+
+    return { success: true, message: 'Password has been successfully updated' };
+  }
+
+  private async resetPasswordWithLegacyToken(token: string, newPassword: string) {
     let payload: any;
     try {
-      payload = this.jwtService.verify(dto.token, {
+      payload = this.jwtService.verify(token, {
         secret: getResetTokenSecret(),
         audience: RESET_TOKEN_AUDIENCE,
       });
@@ -513,7 +634,7 @@ export class AuthService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, passwordHash: true, isActive: true },
+      select: { id: true, passwordHash: true, emailVerifiedAt: true, isActive: true },
     });
 
     if (!user || !user.isActive) {
@@ -525,11 +646,14 @@ export class AuthService {
     }
 
     const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(dto.newPassword, salt);
+    const passwordHash = await bcrypt.hash(newPassword, salt);
 
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash },
+      data: {
+        passwordHash,
+        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+      },
     });
 
     return { success: true, message: 'Password has been successfully updated' };
@@ -898,6 +1022,34 @@ export class AuthService {
     } catch (err: any) {
       this.logger.warn(
         `Verification OTP email delivery failed for user ${userId}: ${err?.message || 'Unknown error'}`,
+      );
+      return false;
+    }
+  }
+
+  private async sendPasswordResetOtpEmailSafely(
+    userId: string,
+    email: string,
+    code: string,
+    languagePref: string | null | undefined,
+    expiresMinutes: number,
+  ): Promise<boolean> {
+    try {
+      const sent = await this.notificationsService.sendPasswordResetOtpEmail(
+        email,
+        code,
+        languagePref || 'fr',
+        expiresMinutes,
+      );
+      if (!sent) {
+        this.logger.warn(
+          `Password reset OTP email delivery returned false for user ${userId}`,
+        );
+      }
+      return Boolean(sent);
+    } catch (err: any) {
+      this.logger.warn(
+        `Password reset OTP email delivery failed for user ${userId}: ${err?.message || 'Unknown error'}`,
       );
       return false;
     }

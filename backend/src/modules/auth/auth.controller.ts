@@ -107,16 +107,30 @@ export class AuthController {
 
   @Post('forgot-password')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Request password reset link via email' })
-  @ApiResponse({ status: 200, description: 'Password reset dispatched' })
+  @ApiOperation({ summary: 'Request a 6-digit password reset OTP code via email' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Enumeration-safe response confirming a password reset code was dispatched if an account exists',
+  })
   async forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.authService.forgotPassword(dto);
   }
 
   @Post('reset-password')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Reset password with single-use secure token' })
+  @ApiOperation({
+    summary: 'Reset password using a 6-digit OTP code (or legacy single-use reset token)',
+  })
   @ApiResponse({ status: 200, description: 'Password updated successfully' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid, expired, or already used reset code or token',
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Too many invalid attempts (OTP locked)',
+  })
   async resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authService.resetPassword(dto);
   }

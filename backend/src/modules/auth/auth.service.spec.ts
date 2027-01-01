@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { UserRole, VerificationPurpose } from '@prisma/client';
+import { computePasswordVersion } from '../../common/utils/env.util';
 
 describe('AuthService Profile & Security Unit Tests', () => {
   let service: AuthService;
@@ -60,6 +61,7 @@ describe('AuthService Profile & Security Unit Tests', () => {
     notificationsService = {
       sendEmail: jest.fn().mockResolvedValue(true),
       sendVerificationOtpEmail: jest.fn().mockResolvedValue(true),
+      sendPasswordResetOtpEmail: jest.fn().mockResolvedValue(true),
     };
 
     otpService = {
@@ -424,24 +426,383 @@ describe('AuthService Profile & Security Unit Tests', () => {
   });
 
   describe('forgotPassword / resetPassword', () => {
-    it('should escape HTML in forgotPassword email body and sign with distinct secret/audience', async () => {
-      prisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        fullName: '<script>alert(1)</script>',
-        email: 'user@example.com',
+    const genericForgotMessage =
+      'If an account exists, a password reset code has been dispatched.';
+
+    it.each(['ar', 'fr', 'en'])(
+      'should issue PASSWORD_RESET OTP and send localized %s email',
+      async (locale) => {
+        prisma.user.findUnique.mockResolvedValue({
+          id: 'user-1',
+          email: 'user@example.com',
+          languagePref: locale,
+          isActive: true,
+        });
+
+        const res = await service.forgotPassword({ email: '  User@Example.COM  ' });
+
+        expect(res).toEqual({
+          success: true,
+          message: genericForgotMessage,
+        });
+        expect(prisma.user.findUnique).toHaveBeenCalledWith({
+          where: { email: 'user@example.com' },
+          select: {
+            id: true,
+            email: true,
+            languagePref: true,
+            isActive: true,
+          },
+        });
+        expect(otpService.issueVerificationCode).toHaveBeenCalledWith(
+          'user-1',
+          'user@example.com',
+          VerificationPurpose.PASSWORD_RESET,
+        );
+        expect(notificationsService.sendPasswordResetOtpEmail).toHaveBeenCalledWith(
+          'user@example.com',
+          '123456',
+          locale,
+          15,
+        );
+        expect(notificationsService.sendEmail).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(JSON.stringify(res)).not.toContain('123456');
+        expect((res as any).code).toBeUndefined();
+        expect((res as any).codeHash).toBeUndefined();
+      },
+    );
+
+    it('should return generic 200 on unknown email, disabled user, cooldown/cap, and transient email failure', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      const unknownRes = await service.forgotPassword({ email: 'missing@example.com' });
+      expect(unknownRes).toEqual({ success: true, message: genericForgotMessage });
+      expect(otpService.issueVerificationCode).not.toHaveBeenCalled();
+
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'disabled-1',
+        email: 'disabled@example.com',
+        languagePref: 'ar',
+        isActive: false,
+      });
+      const disabledRes = await service.forgotPassword({ email: 'disabled@example.com' });
+      expect(disabledRes).toEqual({ success: true, message: genericForgotMessage });
+      expect(otpService.issueVerificationCode).not.toHaveBeenCalled();
+
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'cooldown-1',
+        email: 'cooldown@example.com',
         languagePref: 'fr',
-        passwordHash: 'hash-v1',
+        isActive: true,
+      });
+      otpService.issueVerificationCode.mockResolvedValueOnce({
+        issued: false,
+        reason: 'COOLDOWN',
+        retryAfterSeconds: 45,
+      });
+      const cooldownRes = await service.forgotPassword({ email: 'cooldown@example.com' });
+      expect(cooldownRes).toEqual({ success: true, message: genericForgotMessage });
+      expect(notificationsService.sendPasswordResetOtpEmail).not.toHaveBeenCalled();
+
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'capped-1',
+        email: 'capped@example.com',
+        languagePref: 'en',
+        isActive: true,
+      });
+      otpService.issueVerificationCode.mockResolvedValueOnce({
+        issued: false,
+        reason: 'DAILY_LIMIT',
+        retryAfterSeconds: 3600,
+      });
+      const cappedRes = await service.forgotPassword({ email: 'capped@example.com' });
+      expect(cappedRes).toEqual({ success: true, message: genericForgotMessage });
+      expect(notificationsService.sendPasswordResetOtpEmail).not.toHaveBeenCalled();
+
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'fail-mail-1',
+        email: 'fail@example.com',
+        languagePref: 'fr',
+        isActive: true,
+      });
+      notificationsService.sendPasswordResetOtpEmail.mockRejectedValueOnce(
+        new Error('SMTP connection timeout'),
+      );
+      const emailErrRes = await service.forgotPassword({ email: 'fail@example.com' });
+      expect(emailErrRes).toEqual({ success: true, message: genericForgotMessage });
+      expect(JSON.stringify(emailErrRes)).not.toContain('123456');
+    });
+
+    it('should reset password via OTP atomically, set emailVerifiedAt if null, and invalidate other unused reset codes', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-otp-1',
+        email: 'user@example.com',
+        emailVerifiedAt: null,
+        isActive: true,
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.verificationCode.updateMany.mockResolvedValue({ count: 2 });
+
+      const res = await service.resetPassword({
+        email: '  User@Example.COM ',
+        code: '123456',
+        newPassword: 'NewStrongPassword123!',
       });
 
-      await service.forgotPassword({ email: 'user@example.com' });
-
-      expect(jwtService.sign).toHaveBeenCalledWith(
-        expect.objectContaining({ sub: 'user-1', purpose: 'pwd_reset', phf: expect.any(String) }),
-        expect.objectContaining({ secret: expect.any(String), audience: 'eqdili-pwd-reset' }),
+      expect(res).toEqual({
+        success: true,
+        message: 'Password has been successfully updated',
+      });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(otpService.consumeVerificationCode).toHaveBeenCalledWith(
+        'user-otp-1',
+        'user@example.com',
+        VerificationPurpose.PASSWORD_RESET,
+        '123456',
+        prisma,
       );
-      const htmlBody = notificationsService.sendEmail.mock.calls[0][2];
-      expect(htmlBody).not.toContain('<script>');
-      expect(htmlBody).toContain('&lt;script&gt;');
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-otp-1' },
+        data: {
+          passwordHash: expect.any(String),
+          emailVerifiedAt: expect.any(Date),
+        },
+      });
+      const updatedHash = prisma.user.update.mock.calls[0][0].data.passwordHash;
+      await expect(bcrypt.compare('NewStrongPassword123!', updatedHash)).resolves.toBe(true);
+      expect(prisma.verificationCode.updateMany).toHaveBeenCalledWith({
+        where: {
+          userId: 'user-otp-1',
+          purpose: VerificationPurpose.PASSWORD_RESET,
+          consumedAt: null,
+        },
+        data: {
+          consumedAt: expect.any(Date),
+        },
+      });
+    });
+
+    it('should preserve existing emailVerifiedAt when resetting password via OTP', async () => {
+      const existingVerifiedAt = new Date('2025-12-01T10:00:00.000Z');
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-otp-2',
+        email: 'verified@example.com',
+        emailVerifiedAt: existingVerifiedAt,
+        isActive: true,
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.verificationCode.updateMany.mockResolvedValue({ count: 0 });
+
+      await service.resetPassword({
+        email: 'verified@example.com',
+        code: '654321',
+        newPassword: 'AnotherStrongPassword123!',
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-otp-2' },
+        data: {
+          passwordHash: expect.any(String),
+          emailVerifiedAt: existingVerifiedAt,
+        },
+      });
+    });
+
+    it('should reject OTP reset replay with OTP_USED / OTP_INVALID and unknown/disabled users with OTP_INVALID', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      try {
+        await service.resetPassword({
+          email: 'nobody@example.com',
+          code: '123456',
+          newPassword: 'NewStrongPassword123!',
+        });
+        fail('Expected BadRequestException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({ code: 'OTP_INVALID' }),
+        );
+      }
+
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'disabled-1',
+        email: 'disabled@example.com',
+        emailVerifiedAt: null,
+        isActive: false,
+      });
+      try {
+        await service.resetPassword({
+          email: 'disabled@example.com',
+          code: '123456',
+          newPassword: 'NewStrongPassword123!',
+        });
+        fail('Expected BadRequestException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({ code: 'OTP_INVALID' }),
+        );
+      }
+
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-otp-1',
+        email: 'user@example.com',
+        emailVerifiedAt: null,
+        isActive: true,
+      });
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'ALREADY_CONSUMED',
+      });
+      try {
+        await service.resetPassword({
+          email: 'user@example.com',
+          code: '123456',
+          newPassword: 'NewStrongPassword123!',
+        });
+        fail('Expected BadRequestException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({ code: 'OTP_USED' }),
+        );
+      }
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'NOT_FOUND',
+      });
+      try {
+        await service.resetPassword({
+          email: 'user@example.com',
+          code: '123456',
+          newPassword: 'NewStrongPassword123!',
+        });
+        fail('Expected BadRequestException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({ code: 'OTP_INVALID' }),
+        );
+      }
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should map invalid, locked (429), and expired OTP failures accurately', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-otp-1',
+        email: 'user@example.com',
+        emailVerifiedAt: null,
+        isActive: true,
+      });
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'INVALID_CODE',
+        remainingAttempts: 4,
+      });
+      try {
+        await service.resetPassword({
+          email: 'user@example.com',
+          code: '000000',
+          newPassword: 'NewStrongPassword123!',
+        });
+        fail('Expected BadRequestException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({
+            message: 'Invalid reset code',
+            code: 'OTP_INVALID',
+            remainingAttempts: 4,
+          }),
+        );
+      }
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'MAX_ATTEMPTS',
+        remainingAttempts: 0,
+      });
+      try {
+        await service.resetPassword({
+          email: 'user@example.com',
+          code: '000000',
+          newPassword: 'NewStrongPassword123!',
+        });
+        fail('Expected HttpException 429');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(HttpException);
+        expect(err.getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({
+            message: 'Too many invalid attempts. Please request a new reset code.',
+            code: 'OTP_LOCKED',
+            remainingAttempts: 0,
+          }),
+        );
+      }
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'EXPIRED',
+      });
+      try {
+        await service.resetPassword({
+          email: 'user@example.com',
+          code: '123456',
+          newPassword: 'NewStrongPassword123!',
+        });
+        fail('Expected BadRequestException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({
+            message: 'Reset code has expired. Please request a new code.',
+            code: 'OTP_EXPIRED',
+          }),
+        );
+      }
+
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should still support valid legacy HS256 link reset and set emailVerifiedAt if null', async () => {
+      const oldHash = 'old-password-hash-v1';
+      jwtService.verify.mockReturnValue({
+        sub: 'user-legacy-1',
+        purpose: 'pwd_reset',
+        phf: computePasswordVersion(oldHash),
+      });
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-legacy-1',
+        passwordHash: oldHash,
+        emailVerifiedAt: null,
+        isActive: true,
+      });
+      prisma.user.update.mockResolvedValue({});
+
+      const res = await service.resetPassword({
+        token: 'valid_legacy_jwt',
+        newPassword: 'LegacyResetPassword123!',
+      });
+
+      expect(res).toEqual({
+        success: true,
+        message: 'Password has been successfully updated',
+      });
+      expect(jwtService.verify).toHaveBeenCalledWith('valid_legacy_jwt', {
+        secret: expect.any(String),
+        audience: 'eqdili-pwd-reset',
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-legacy-1' },
+        data: {
+          passwordHash: expect.any(String),
+          emailVerifiedAt: expect.any(Date),
+        },
+      });
+      expect(otpService.consumeVerificationCode).not.toHaveBeenCalled();
     });
 
     it('should reject replayed reset token when password hash fingerprint no longer matches', async () => {
@@ -453,11 +814,26 @@ describe('AuthService Profile & Security Unit Tests', () => {
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         passwordHash: 'new-hash-after-reset',
+        emailVerifiedAt: null,
         isActive: true,
       });
 
       await expect(
         service.resetPassword({ token: 'replayed', newPassword: 'AnotherPassword123!' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject resetPassword when neither (email + code) nor token is provided', async () => {
+      await expect(
+        service.resetPassword({ newPassword: 'NewStrongPassword123!' }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.resetPassword({ email: 'user@example.com', newPassword: 'NewStrongPassword123!' }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.resetPassword({ code: '123456', newPassword: 'NewStrongPassword123!' }),
       ).rejects.toThrow(BadRequestException);
     });
   });
