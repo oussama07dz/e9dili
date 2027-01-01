@@ -29,6 +29,7 @@ import {
   ProProfileSummary,
   ProQuoteItem,
   ServiceRequestItem,
+  getErrorCode,
   getErrorMessage,
 } from '@/lib/types';
 import ProShell from '@/components/ProShell';
@@ -68,6 +69,7 @@ function ProPortalContent() {
   const [quoteSubmitting, setQuoteSubmitting] = useState(false);
   const [quoteSuccessMsg, setQuoteSuccessMsg] = useState<string | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoteErrorCode, setQuoteErrorCode] = useState<string | null>(null);
 
   // KYC Modal State
   const [kycDialogOpen, setKycDialogOpen] = useState(false);
@@ -158,6 +160,7 @@ function ProPortalContent() {
   const handleSelectLead = (lead: ServiceRequestItem, openMobile = false) => {
     setSelectedLead(lead);
     setQuoteError(null);
+    setQuoteErrorCode(null);
     setQuoteSuccessMsg(null);
     setLastQuoteRoomId(null);
     setConfirmSpend(false);
@@ -170,6 +173,7 @@ function ProPortalContent() {
     if (!selectedLead || !confirmSpend) return;
 
     setQuoteError(null);
+    setQuoteErrorCode(null);
     setQuoteSubmitting(true);
 
     try {
@@ -190,16 +194,22 @@ function ProPortalContent() {
       loadLeads();
       loadProfileAndKyc();
     } catch (err: unknown) {
-      setQuoteError(
-        getErrorMessage(
-          err,
-          lang === 'ar'
-            ? 'خطأ في إرسال عرض السعر'
-            : lang === 'fr'
-            ? 'Erreur lors de l’envoi du devis'
-            : 'Error submitting quote',
-        )
-      );
+      const code = getErrorCode(err);
+      setQuoteErrorCode(code || null);
+      if (code === 'EMAIL_NOT_VERIFIED') {
+        setQuoteError(t.emailNotVerifiedAction);
+      } else {
+        setQuoteError(
+          getErrorMessage(
+            err,
+            lang === 'ar'
+              ? 'خطأ في إرسال عرض السعر'
+              : lang === 'fr'
+              ? 'Erreur lors de l’envoi du devis'
+              : 'Error submitting quote',
+          )
+        );
+      }
     } finally {
       setQuoteSubmitting(false);
     }
@@ -494,8 +504,16 @@ function ProPortalContent() {
         </label>
 
         {quoteError && (
-          <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
-            {quoteError}
+          <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs font-semibold space-y-2">
+            <p>{quoteError}</p>
+            {quoteErrorCode === 'EMAIL_NOT_VERIFIED' && (
+              <Link
+                href={`/${lang}/auth/verify-email`}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-brand-emerald transition-colors"
+              >
+                <span>{t.emailNotVerifiedCta}</span>
+              </Link>
+            )}
           </div>
         )}
 

@@ -3,8 +3,10 @@ import {
   AuthUser,
   CreateServiceRequestPayload,
   RegisterUserPayload,
+  ResendVerificationResponse,
   SubmitQuotePayload,
   UpdateProProfilePayload,
+  VerifyEmailResponse,
   createApiError,
 } from './types';
 
@@ -18,6 +20,18 @@ function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   });
   inflightGetRequests.set(key, promise);
   return promise;
+}
+
+function buildApiError(errorData: ApiErrorPayload | null | undefined, status: number, fallback: string) {
+  return createApiError(
+    extractApiErrorMessage(errorData, fallback),
+    status,
+    errorData?.code,
+    {
+      remainingAttempts: errorData?.remainingAttempts,
+      retryAfterSeconds: errorData?.retryAfterSeconds,
+    },
+  );
 }
 
 function extractApiErrorMessage(errorData: ApiErrorPayload | null | undefined, fallback: string): string {
@@ -158,11 +172,7 @@ export async function createServiceRequest(data: CreateServiceRequestPayload, to
   });
   if (!res.ok) {
     const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
-    throw createApiError(
-      extractApiErrorMessage(errorData, 'Failed to create request'),
-      res.status,
-      errorData.code,
-    );
+    throw buildApiError(errorData, res.status, 'Failed to create request');
   }
   return await res.json();
 }
@@ -204,8 +214,8 @@ export async function submitQuote(quoteData: SubmitQuotePayload, token: string) 
     body: JSON.stringify(quoteData),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to submit quote');
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw buildApiError(errorData, res.status, 'Failed to submit quote');
   }
   return await res.json();
 }
@@ -759,8 +769,8 @@ export async function requestPasswordReset(email: string) {
     body: JSON.stringify({ email }),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Password reset request failed');
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw buildApiError(errorData, res.status, 'Password reset request failed');
   }
   return await res.json();
 }
@@ -772,10 +782,78 @@ export async function resetPassword(token: string, newPassword: string) {
     body: JSON.stringify({ token, newPassword }),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Password reset failed');
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw buildApiError(errorData, res.status, 'Password reset failed');
   }
   return await res.json();
+}
+
+export async function resetPasswordWithOtp(email: string, code: string, newPassword: string) {
+  const res = await fetch(`${getApiBase()}/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code, newPassword }),
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw buildApiError(errorData, res.status, 'Password reset failed');
+  }
+  return await res.json();
+}
+
+export async function verifyEmailOtp(
+  code: string,
+  email?: string,
+  token?: string,
+): Promise<VerifyEmailResponse> {
+  const authToken =
+    token || (typeof window !== 'undefined' ? localStorage.getItem('eqdili_token') || undefined : undefined);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+  }
+  const body: { code: string; email?: string } = { code };
+  if (email && email.trim()) {
+    body.email = email.trim();
+  }
+  const res = await fetch(`${getApiBase()}/auth/verify-email`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw buildApiError(errorData, res.status, 'Email verification failed');
+  }
+  return (await res.json()) as VerifyEmailResponse;
+}
+
+export async function resendVerificationOtp(
+  email?: string,
+  token?: string,
+): Promise<ResendVerificationResponse> {
+  const authToken =
+    token || (typeof window !== 'undefined' ? localStorage.getItem('eqdili_token') || undefined : undefined);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+  }
+  const body: { email?: string } = {};
+  if (email && email.trim()) {
+    body.email = email.trim();
+  }
+  const res = await fetch(`${getApiBase()}/auth/resend-verification`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
+    throw buildApiError(errorData, res.status, 'Failed to resend verification code');
+  }
+  return (await res.json()) as ResendVerificationResponse;
 }
 
 export async function fetchCurrentUser(token: string) {

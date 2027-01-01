@@ -328,6 +328,8 @@ function ProRegisterContent() {
           }`
         : formatServiceName(serviceObj || { slug: selectedServiceSlug }, lang);
 
+      const wasGoogleAuthed = isGoogleAuthed || Boolean(localStorage.getItem('eqdili_token'));
+      let verificationEmailSent: boolean | undefined;
       let updatedProfile: ProProfileSummary | null = null;
 
       if (!isGoogleAuthed && !token) {
@@ -346,6 +348,7 @@ function ProRegisterContent() {
           coverageRadiusKm: isCompany ? 40 : 25,
         });
         token = regRes.accessToken || regRes.token;
+        verificationEmailSent = regRes.verificationEmailSent;
         if (!token) throw new Error('Account creation failed');
         updatedProfile = regRes.proProfile || regRes.user?.proProfile || null;
         await setAuthSession(token, { ...regRes.user, role: 'PRO', proProfile: updatedProfile });
@@ -397,7 +400,12 @@ function ProRegisterContent() {
         proProfile: updatedProfile || storedUser.proProfile,
       });
 
-      router.push(redirectUrl);
+      if (!wasGoogleAuthed && email) {
+        const sentParam = verificationEmailSent === false ? '&sent=0' : '';
+        router.push(`/${lang}/auth/verify-email?email=${encodeURIComponent(email)}${sentParam}`);
+      } else {
+        router.push(redirectUrl);
+      }
     } catch (err: unknown) {
       setError(
         getErrorMessage(

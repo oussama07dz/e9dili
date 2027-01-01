@@ -115,7 +115,13 @@ function RegisterContent() {
       const token = res.accessToken || res.token;
       if (token) {
         await setAuthSession(token, res.user);
-        router.push(resolveSafeRoleRedirect(lang, res.user?.role, rawRedirect));
+        const trimmedEmail = email.trim();
+        if (trimmedEmail) {
+          const sentParam = res.verificationEmailSent === false ? '&sent=0' : '';
+          router.push(`/${lang}/auth/verify-email?email=${encodeURIComponent(trimmedEmail)}${sentParam}`);
+        } else {
+          router.push(resolveSafeRoleRedirect(lang, res.user?.role, rawRedirect));
+        }
       } else {
         throw new Error(lang === 'ar' ? 'فشل إنشاء الحساب' : 'Registration failed');
       }

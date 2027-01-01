@@ -27,6 +27,7 @@ import {
 import { AuthUser, ServiceRequestItem, getErrorMessage } from '@/lib/types';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import RoleGuard from '@/components/RoleGuard';
+import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 
 function ProfileContent() {
   const params = useParams();
@@ -275,6 +276,9 @@ function ProfileContent() {
             </Link>
           )}
         </section>
+
+        {/* Unverified Email Banner (hidden for phone-only or verified users) */}
+        <EmailVerificationBanner lang={lang} user={user} />
 
         {/* 2. Privacy / Role Notice */}
         {user.role === 'CUSTOMER' ? (

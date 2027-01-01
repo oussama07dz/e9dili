@@ -191,6 +191,73 @@ export const translations = {
     chatViewDetails: 'تفاصيل الطلب',
     chatBackToInbox: 'العودة للرسائل',
     chatAllCount: 'محادثة',
+
+    // Email Verification & OTP
+    verifyEmailTitle: 'تأكيد البريد الإلكتروني',
+    verifyEmailSubtitle: 'أدخل رمز التحقق المكون من 6 أرقام الذي أرسلناه إلى بريدك الإلكتروني.',
+    verifyEmailTargetLabel: 'تم إرسال الرمز إلى:',
+    verifyEmailMissingEmail: 'أدخل بريدك الإلكتروني المسجل ثم رمز التحقق المكون من 6 أرقام.',
+    verifyEmailInputLabel: 'البريد الإلكتروني',
+    verifyEmailSendFailedWarning: 'تم إنشاء حسابك، لكن تعذر إرسال بريد التحقق الآن. اضغط على إعادة الإرسال بعد قليل.',
+    verifyEmailCodeLabel: 'رمز التحقق (6 أرقام)',
+    verifyEmailCodeAriaLabel: 'رمز التحقق المكون من 6 أرقام',
+    verifyEmailSubmit: 'تأكيد البريد الإلكتروني',
+    verifyEmailVerifying: 'جاري التحقق...',
+    verifyEmailSuccessTitle: 'تم تأكيد بريدك الإلكتروني بنجاح!',
+    verifyEmailSuccessDesc: 'حسابك جاهز الآن بالكامل. جاري تحويلك...',
+    verifyEmailAlreadyTitle: 'بريدك الإلكتروني مؤكد بالفعل',
+    verifyEmailAlreadyDesc: 'يمكنك متابعة استخدام جميع ميزات اقضيلي.',
+    verifyEmailContinueBtn: 'المتابعة',
+    verifyEmailResendBtn: 'إعادة إرسال الرمز',
+    verifyEmailResending: 'جاري الإرسال...',
+    verifyEmailResendCountdown: 'إعادة الإرسال بعد {seconds} ثا',
+    verifyEmailResendSuccess: 'تم إرسال رمز تحقق جديد إلى بريدك الإلكتروني.',
+    verifyEmailResendFailed: 'تعذر إرسال رمز التحقق الآن. حاول مرة أخرى لاحقاً.',
+    verifyEmailSkipLater: 'التأكيد لاحقاً',
+    verifyEmailBackToLogin: 'العودة لتسجيل الدخول',
+    verifyEmailCheckSpam: 'لم تجد الرسالة؟ تحقق من مجلد الرسائل غير المرغوب فيها (Spam).',
+
+    // OTP & Rate-Limit Errors
+    otpRequiredError: 'يرجى إدخال رمز التحقق المكون من 6 أرقام كاملاً.',
+    otpInvalidError: 'رمز التحقق غير صحيح.',
+    otpInvalidWithAttempts: 'رمز التحقق غير صحيح. المحاولات المتبقية: {attempts}.',
+    otpExpiredError: 'انتهت صلاحية رمز التحقق. يرجى طلب رمز جديد.',
+    otpUsedError: 'تم استخدام هذا الرمز مسبقاً. يرجى طلب رمز جديد.',
+    otpLockedError: 'تم قفل الرمز بسبب كثرة المحاولات الخاطئة. يرجى طلب رمز جديد.',
+    otpCooldownError: 'يرجى الانتظار {seconds} ثانية قبل إعادة إرسال الرمز.',
+    otpHourlyLimitError: 'بلغت الحد الأقصى لإرسال الرموز في هذه الساعة. حاول بعد {seconds} ثانية.',
+    otpDailyLimitError: 'بلغت الحد اليومي لإرسال رموز التحقق. يرجى المحاولة غداً.',
+    otpGenericError: 'حدث خطأ أثناء التحقق من الرمز. يرجى المحاولة مجدداً.',
+
+    // Unverified Email Banner & Soft Gate
+    emailVerifyBannerTitle: 'يرجى تأكيد بريدك الإلكتروني',
+    emailVerifyBannerDesc: 'أكّد بريدك الإلكتروني لحماية حسابك ونشر الطلبات أو إرسال عروض الأسعار.',
+    emailVerifyBannerCta: 'تأكيد الآن',
+    emailNotVerifiedAction: 'يرجى تأكيد بريدك الإلكتروني قبل المتابعة.',
+    emailNotVerifiedCta: 'تأكيد البريد الإلكتروني',
+
+    // Forgot & Reset Password (OTP + Legacy Link)
+    forgotPasswordTitle: 'استعادة كلمة المرور',
+    forgotPasswordDesc: 'أدخل بريدك الإلكتروني المسجل وسنرسل لك رمز تحقق مكوناً من 6 أرقام لإعادة تعيين كلمة المرور.',
+    forgotPasswordSendBtn: 'إرسال رمز التحقق',
+    forgotPasswordSuccess: 'إذا كان البريد الإلكتروني مسجلاً لدينا، فقد تم إرسال رمز تحقق مكون من 6 أرقام إليه.',
+    forgotPasswordGoToReset: 'أدخل رمز التحقق الآن',
+    forgotPasswordInvalidEmail: 'يرجى إدخال بريد إلكتروني صحيح.',
+    forgotPasswordError: 'تعذر إرسال رمز الاستعادة. يرجى المحاولة مجدداً.',
+    resetPasswordTitle: 'إعادة تعيين كلمة المرور',
+    resetPasswordOtpSubtitle: 'أدخل بريدك الإلكتروني والرمز المكون من 6 أرقام مع كلمة المرور الجديدة.',
+    resetPasswordLinkSubtitle: 'اختر كلمة مرور جديدة وآمنة لحسابك.',
+    resetPasswordNewLabel: 'كلمة المرور الجديدة',
+    resetPasswordConfirmLabel: 'تأكيد كلمة المرور',
+    resetPasswordSubmit: 'تأكيد وتحديث كلمة المرور',
+    resetPasswordSuccess: 'تم تحديث كلمة المرور بنجاح! جاري تحويلك لتسجيل الدخول...',
+    resetPasswordRequestNewCode: 'طلب رمز جديد',
+    resetPasswordNewCodeSent: 'إذا كان البريد مسجلاً لدينا، فقد تم إرسال رمز جديد إليه.',
+    resetPasswordMissingToken: 'رابط الاستعادة مفقود أو غير صالح.',
+    resetPasswordMinLength: 'كلمة المرور يجب أن لا تقل عن 8 أحرف.',
+    resetPasswordMismatch: 'كلمتا المرور غير متطابقتين.',
+    resetPasswordFailed: 'فشل إعادة تعيين كلمة المرور.',
+    togglePasswordAria: 'إظهار أو إخفاء كلمة المرور',
   },
   fr: {
     brand: 'Eqdili',
@@ -372,6 +439,73 @@ export const translations = {
     chatViewDetails: 'Détails',
     chatBackToInbox: 'Retour aux messages',
     chatAllCount: 'conversations',
+
+    // Email Verification & OTP
+    verifyEmailTitle: 'Vérifier votre e-mail',
+    verifyEmailSubtitle: 'Saisissez le code à 6 chiffres envoyé à votre adresse e-mail.',
+    verifyEmailTargetLabel: 'Code envoyé à :',
+    verifyEmailMissingEmail: 'Saisissez votre adresse e-mail ainsi que le code à 6 chiffres.',
+    verifyEmailInputLabel: 'Adresse e-mail',
+    verifyEmailSendFailedWarning: 'Votre compte est créé, mais l’e-mail de vérification n’a pas pu être envoyé. Cliquez sur renvoyer dans un instant.',
+    verifyEmailCodeLabel: 'Code de vérification (6 chiffres)',
+    verifyEmailCodeAriaLabel: 'Code de vérification à 6 chiffres',
+    verifyEmailSubmit: 'Vérifier l’e-mail',
+    verifyEmailVerifying: 'Vérification...',
+    verifyEmailSuccessTitle: 'Votre e-mail est vérifié !',
+    verifyEmailSuccessDesc: 'Votre compte est entièrement prêt. Redirection en cours...',
+    verifyEmailAlreadyTitle: 'Adresse e-mail déjà vérifiée',
+    verifyEmailAlreadyDesc: 'Vous pouvez continuer à utiliser toutes les fonctionnalités d’Eqdili.',
+    verifyEmailContinueBtn: 'Continuer',
+    verifyEmailResendBtn: 'Renvoyer le code',
+    verifyEmailResending: 'Envoi en cours...',
+    verifyEmailResendCountdown: 'Renvoyer dans {seconds} s',
+    verifyEmailResendSuccess: 'Un nouveau code de vérification a été envoyé à votre e-mail.',
+    verifyEmailResendFailed: 'Impossible d’envoyer le code pour le moment. Réessayez plus tard.',
+    verifyEmailSkipLater: 'Vérifier plus tard',
+    verifyEmailBackToLogin: 'Retour à la connexion',
+    verifyEmailCheckSpam: 'Vous ne trouvez pas l’e-mail ? Vérifiez vos courriers indésirables (Spam).',
+
+    // OTP & Rate-Limit Errors
+    otpRequiredError: 'Veuillez saisir les 6 chiffres du code de vérification.',
+    otpInvalidError: 'Code de vérification invalide.',
+    otpInvalidWithAttempts: 'Code invalide. Tentatives restantes : {attempts}.',
+    otpExpiredError: 'Ce code a expiré. Veuillez demander un nouveau code.',
+    otpUsedError: 'Ce code a déjà été utilisé. Veuillez en demander un nouveau.',
+    otpLockedError: 'Trop de tentatives échouées. Ce code est verrouillé, demandez-en un nouveau.',
+    otpCooldownError: 'Veuillez patienter {seconds} s avant de renvoyer un code.',
+    otpHourlyLimitError: 'Limite horaire d’envois atteinte. Réessayez dans {seconds} s.',
+    otpDailyLimitError: 'Limite quotidienne d’envois atteinte. Réessayez demain.',
+    otpGenericError: 'Erreur lors de la vérification du code. Veuillez réessayer.',
+
+    // Unverified Email Banner & Soft Gate
+    emailVerifyBannerTitle: 'Vérifiez votre adresse e-mail',
+    emailVerifyBannerDesc: 'Confirmez votre e-mail pour sécuriser votre compte et publier des demandes ou envoyer des devis.',
+    emailVerifyBannerCta: 'Vérifier maintenant',
+    emailNotVerifiedAction: 'Veuillez vérifier votre adresse e-mail avant de continuer.',
+    emailNotVerifiedCta: 'Vérifier mon e-mail',
+
+    // Forgot & Reset Password (OTP + Legacy Link)
+    forgotPasswordTitle: 'Réinitialiser le mot de passe',
+    forgotPasswordDesc: 'Entrez votre e-mail enregistré pour recevoir un code de vérification à 6 chiffres.',
+    forgotPasswordSendBtn: 'Envoyer le code',
+    forgotPasswordSuccess: 'Si cette adresse e-mail est enregistrée, un code de vérification à 6 chiffres lui a été envoyé.',
+    forgotPasswordGoToReset: 'Saisir le code maintenant',
+    forgotPasswordInvalidEmail: 'Veuillez saisir une adresse e-mail valide.',
+    forgotPasswordError: 'Impossible d’envoyer le code de réinitialisation. Veuillez réessayer.',
+    resetPasswordTitle: 'Réinitialiser le mot de passe',
+    resetPasswordOtpSubtitle: 'Saisissez votre e-mail, le code à 6 chiffres reçu et votre nouveau mot de passe.',
+    resetPasswordLinkSubtitle: 'Choisissez un nouveau mot de passe sécurisé pour votre compte.',
+    resetPasswordNewLabel: 'Nouveau mot de passe',
+    resetPasswordConfirmLabel: 'Confirmer le mot de passe',
+    resetPasswordSubmit: 'Valider le mot de passe',
+    resetPasswordSuccess: 'Mot de passe mis à jour avec succès ! Redirection vers la connexion...',
+    resetPasswordRequestNewCode: 'Demander un nouveau code',
+    resetPasswordNewCodeSent: 'Si cet e-mail est enregistré, un nouveau code lui a été envoyé.',
+    resetPasswordMissingToken: 'Le lien de réinitialisation est manquant ou invalide.',
+    resetPasswordMinLength: 'Le mot de passe doit contenir au moins 8 caractères.',
+    resetPasswordMismatch: 'Les mots de passe ne correspondent pas.',
+    resetPasswordFailed: 'Échec de la réinitialisation du mot de passe.',
+    togglePasswordAria: 'Afficher ou masquer le mot de passe',
   },
   en: {
     brand: 'Eqdili',
@@ -553,6 +687,73 @@ export const translations = {
     chatViewDetails: 'Job details',
     chatBackToInbox: 'Back to messages',
     chatAllCount: 'conversations',
+
+    // Email Verification & OTP
+    verifyEmailTitle: 'Verify your email',
+    verifyEmailSubtitle: 'Enter the 6-digit verification code we sent to your email address.',
+    verifyEmailTargetLabel: 'Code sent to:',
+    verifyEmailMissingEmail: 'Enter your registered email address and the 6-digit verification code.',
+    verifyEmailInputLabel: 'Email address',
+    verifyEmailSendFailedWarning: 'Your account was created, but we could not send the verification email right now. Try resending in a moment.',
+    verifyEmailCodeLabel: 'Verification code (6 digits)',
+    verifyEmailCodeAriaLabel: '6-digit verification code',
+    verifyEmailSubmit: 'Verify email',
+    verifyEmailVerifying: 'Verifying...',
+    verifyEmailSuccessTitle: 'Email verified successfully!',
+    verifyEmailSuccessDesc: 'Your account is all set. Redirecting...',
+    verifyEmailAlreadyTitle: 'Email already verified',
+    verifyEmailAlreadyDesc: 'You can continue using all Eqdili features.',
+    verifyEmailContinueBtn: 'Continue',
+    verifyEmailResendBtn: 'Resend code',
+    verifyEmailResending: 'Sending...',
+    verifyEmailResendCountdown: 'Resend in {seconds}s',
+    verifyEmailResendSuccess: 'A new verification code has been sent to your email.',
+    verifyEmailResendFailed: 'Could not send a verification code right now. Please try again later.',
+    verifyEmailSkipLater: 'Verify later',
+    verifyEmailBackToLogin: 'Back to sign in',
+    verifyEmailCheckSpam: 'Didn’t see the email? Check your spam or junk folder.',
+
+    // OTP & Rate-Limit Errors
+    otpRequiredError: 'Please enter the full 6-digit verification code.',
+    otpInvalidError: 'Invalid verification code.',
+    otpInvalidWithAttempts: 'Invalid code. Remaining attempts: {attempts}.',
+    otpExpiredError: 'This code has expired. Please request a new code.',
+    otpUsedError: 'This code has already been used. Please request a new one.',
+    otpLockedError: 'Too many failed attempts. This code is locked, please request a new one.',
+    otpCooldownError: 'Please wait {seconds}s before resending a code.',
+    otpHourlyLimitError: 'Hourly resend limit reached. Try again in {seconds}s.',
+    otpDailyLimitError: 'Daily resend limit reached. Please try again tomorrow.',
+    otpGenericError: 'Something went wrong verifying your code. Please try again.',
+
+    // Unverified Email Banner & Soft Gate
+    emailVerifyBannerTitle: 'Verify your email address',
+    emailVerifyBannerDesc: 'Confirm your email to secure your account and unlock posting requests or submitting quotes.',
+    emailVerifyBannerCta: 'Verify now',
+    emailNotVerifiedAction: 'Please verify your email address before continuing.',
+    emailNotVerifiedCta: 'Verify email',
+
+    // Forgot & Reset Password (OTP + Legacy Link)
+    forgotPasswordTitle: 'Reset Password',
+    forgotPasswordDesc: 'Enter your registered email and we will send you a 6-digit verification code.',
+    forgotPasswordSendBtn: 'Send verification code',
+    forgotPasswordSuccess: 'If an account exists for that email, a 6-digit verification code has been sent.',
+    forgotPasswordGoToReset: 'Enter code now',
+    forgotPasswordInvalidEmail: 'Please enter a valid email address.',
+    forgotPasswordError: 'Failed to send reset code. Please try again.',
+    resetPasswordTitle: 'Reset Password',
+    resetPasswordOtpSubtitle: 'Enter your email, the 6-digit code we sent, and your new password.',
+    resetPasswordLinkSubtitle: 'Choose a secure new password for your account.',
+    resetPasswordNewLabel: 'New password',
+    resetPasswordConfirmLabel: 'Confirm password',
+    resetPasswordSubmit: 'Update password',
+    resetPasswordSuccess: 'Password updated successfully! Redirecting to sign in...',
+    resetPasswordRequestNewCode: 'Request a new code',
+    resetPasswordNewCodeSent: 'If an account exists for that email, a new code has been sent.',
+    resetPasswordMissingToken: 'Password reset link is missing or invalid.',
+    resetPasswordMinLength: 'Password must be at least 8 characters.',
+    resetPasswordMismatch: 'Passwords do not match.',
+    resetPasswordFailed: 'Password reset failed.',
+    togglePasswordAria: 'Show or hide password',
   },
 };
 
@@ -818,4 +1019,37 @@ export function formatQuestionOption(key: string, optionVal: unknown, lang: Lang
   }
 
   return strVal.replace(/_/g, ' ');
+}
+
+export function formatOtpErrorMessage(
+  lang: Language,
+  code?: string,
+  remainingAttempts?: number,
+  retryAfterSeconds?: number,
+  fallback?: string,
+): string {
+  const t = translations[lang] || translations.ar;
+  const seconds = Math.max(1, Math.ceil(retryAfterSeconds ?? 60));
+
+  switch (code) {
+    case 'OTP_INVALID':
+      if (typeof remainingAttempts === 'number') {
+        return t.otpInvalidWithAttempts.replace('{attempts}', String(remainingAttempts));
+      }
+      return t.otpInvalidError;
+    case 'OTP_EXPIRED':
+      return t.otpExpiredError;
+    case 'OTP_USED':
+      return t.otpUsedError;
+    case 'OTP_LOCKED':
+      return t.otpLockedError;
+    case 'COOLDOWN':
+      return t.otpCooldownError.replace('{seconds}', String(seconds));
+    case 'HOURLY_LIMIT':
+      return t.otpHourlyLimitError.replace('{seconds}', String(seconds));
+    case 'DAILY_LIMIT':
+      return t.otpDailyLimitError;
+    default:
+      return fallback || t.otpGenericError;
+  }
 }

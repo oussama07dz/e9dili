@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   translations,
@@ -42,6 +43,7 @@ import {
 import { useAudioRecorder } from '@/hooks/useAudioRecorder';
 import { EqdiliMark } from '@/components/EqdiliMark';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
+import { getErrorCode } from '@/lib/types';
 
 type AnswerValue = string | boolean;
 
@@ -98,6 +100,7 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
   const [submissionSuccess, setSubmissionSuccess] = useState<SubmittedRequestSummary | null>(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const stepErrorRef = useRef<HTMLDivElement>(null);
 
   // Searchable Dropdown States (Step 3)
@@ -521,6 +524,7 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setErrorCode(null);
 
     if (!service?.slug) {
       setStep(1);
@@ -729,18 +733,25 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
       };
 
       const res = await createServiceRequest(payload, token);
+      setErrorCode(null);
       setSubmissionSuccess(res);
     } catch (err: unknown) {
-      setErrorMessage(
-        getErrorMessage(
-          err,
-          lang === 'ar'
-            ? 'خطأ في إنشاء الطلب'
-            : lang === 'fr'
-            ? 'Erreur lors de la création de la demande'
-            : 'Error creating service request'
-        )
-      );
+      const code = getErrorCode(err);
+      setErrorCode(code || null);
+      if (code === 'EMAIL_NOT_VERIFIED') {
+        setErrorMessage(t.emailNotVerifiedAction);
+      } else {
+        setErrorMessage(
+          getErrorMessage(
+            err,
+            lang === 'ar'
+              ? 'خطأ في إنشاء الطلب'
+              : lang === 'fr'
+              ? 'Erreur lors de la création de la demande'
+              : 'Error creating service request'
+          )
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -965,10 +976,20 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
             <div
               ref={stepErrorRef}
               role="alert"
-              className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-xs border border-error/25"
+              className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2 shadow-xs border border-error/25"
             >
-              <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
-              <span>{stepError || errorMessage}</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
+                <span>{stepError || errorMessage}</span>
+              </div>
+              {!stepError && errorCode === 'EMAIL_NOT_VERIFIED' && (
+                <Link
+                  href={`/${lang}/auth/verify-email`}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold whitespace-nowrap hover:bg-brand-emerald transition-colors"
+                >
+                  <span>{t.emailNotVerifiedCta}</span>
+                </Link>
+              )}
             </div>
           )}
           {/* ---------------- STEP 1: SERVICE CATEGORY / TYPE ---------------- */}
@@ -2165,9 +2186,19 @@ export default function ServiceRequestWizard({ initialSlug }: { initialSlug?: st
               </section>
 
               {errorMessage && (
-                <div className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-semibold flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px]">error</span>
-                  <span>{errorMessage}</span>
+                <div className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
+                    <span>{errorMessage}</span>
+                  </div>
+                  {errorCode === 'EMAIL_NOT_VERIFIED' && (
+                    <Link
+                      href={`/${lang}/auth/verify-email`}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold whitespace-nowrap hover:bg-brand-emerald transition-colors"
+                    >
+                      <span>{t.emailNotVerifiedCta}</span>
+                    </Link>
+                  )}
                 </div>
               )}
             </div>

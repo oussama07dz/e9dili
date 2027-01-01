@@ -5,12 +5,25 @@ type ProKycStatus = 'UNSUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
 interface ApiError extends Error {
   status?: number;
   code?: string;
+  remainingAttempts?: number;
+  retryAfterSeconds?: number;
 }
 
-export function createApiError(message: string, status?: number, code?: string): ApiError {
+export function createApiError(
+  message: string,
+  status?: number,
+  code?: string,
+  extra?: { remainingAttempts?: number; retryAfterSeconds?: number },
+): ApiError {
   const err: ApiError = new Error(message);
   if (status !== undefined) err.status = status;
   if (code !== undefined) err.code = code;
+  if (typeof extra?.remainingAttempts === 'number') {
+    err.remainingAttempts = extra.remainingAttempts;
+  }
+  if (typeof extra?.retryAfterSeconds === 'number') {
+    err.retryAfterSeconds = extra.retryAfterSeconds;
+  }
   return err;
 }
 
@@ -35,10 +48,36 @@ export function getErrorStatus(err: unknown): number | undefined {
   return undefined;
 }
 
+export function getErrorCode(err: unknown): string | undefined {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' && code.trim()) return code;
+  }
+  return undefined;
+}
+
+export function getErrorRemainingAttempts(err: unknown): number | undefined {
+  if (typeof err === 'object' && err !== null && 'remainingAttempts' in err) {
+    const value = (err as { remainingAttempts?: unknown }).remainingAttempts;
+    if (typeof value === 'number') return value;
+  }
+  return undefined;
+}
+
+export function getErrorRetryAfterSeconds(err: unknown): number | undefined {
+  if (typeof err === 'object' && err !== null && 'retryAfterSeconds' in err) {
+    const value = (err as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+    if (typeof value === 'number') return value;
+  }
+  return undefined;
+}
+
 export interface ApiErrorPayload {
   message?: string | string[];
   error?: string;
   code?: string;
+  remainingAttempts?: number;
+  retryAfterSeconds?: number;
 }
 
 export interface WilayaSummary {
@@ -118,11 +157,29 @@ export interface AuthUser {
   id?: string;
   fullName?: string;
   email?: string | null;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string | null;
   phoneNumber?: string | null;
   role?: UserRole | string;
   languagePref?: string;
   avatarUrl?: string | null;
   proProfile?: ProProfileSummary | null;
+}
+
+export interface VerifyEmailResponse {
+  success: boolean;
+  alreadyVerified: boolean;
+  user?: AuthUser;
+  message?: string;
+}
+
+export interface ResendVerificationResponse {
+  success: boolean;
+  verificationEmailSent?: boolean;
+  alreadyVerified?: boolean;
+  expiresAt?: string;
+  retryAfterSeconds?: number;
+  message?: string;
 }
 
 interface QuoteItem {

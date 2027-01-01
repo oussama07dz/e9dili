@@ -99,13 +99,7 @@ function LoginContent() {
     e.preventDefault();
     setForgotError(null);
     if (!forgotEmail || !forgotEmail.includes('@')) {
-      setForgotError(
-        lang === 'ar'
-          ? 'يرجى إدخال بريد إلكتروني صحيح'
-          : lang === 'fr'
-          ? 'Veuillez saisir un e-mail valide'
-          : 'Please enter a valid email address'
-      );
+      setForgotError(t.forgotPasswordInvalidEmail);
       return;
     }
     setForgotLoading(true);
@@ -113,9 +107,7 @@ function LoginContent() {
       await requestPasswordReset(forgotEmail.trim());
       setForgotSuccess(true);
     } catch (err: unknown) {
-      setForgotError(
-        getErrorMessage(err, lang === 'ar' ? 'خطأ في إرسال الرابط' : 'Error sending reset link')
-      );
+      setForgotError(getErrorMessage(err, t.forgotPasswordError));
     } finally {
       setForgotLoading(false);
     }
@@ -411,11 +403,7 @@ function LoginContent() {
           <div className="bg-surface-canvas rounded-2xl max-w-md w-full p-6 elevation-3 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-primary">
-                {lang === 'ar'
-                  ? 'استعادة كلمة المرور'
-                  : lang === 'fr'
-                  ? 'Réinitialiser le mot de passe'
-                  : 'Reset Password'}
+                {t.forgotPasswordTitle}
               </h3>
               <button
                 type="button"
@@ -427,22 +415,26 @@ function LoginContent() {
             </div>
 
             {forgotSuccess ? (
-              <div className="p-4 rounded-xl bg-surface-tint-teal text-secondary text-sm font-medium text-center space-y-2">
-                <span className="material-symbols-outlined text-[32px]">mark_email_read</span>
-                <p>
-                  {lang === 'ar'
-                    ? 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.'
-                    : 'Un lien de réinitialisation a été envoyé à votre adresse e-mail.'}
-                </p>
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-surface-tint-teal text-secondary text-sm font-medium text-center space-y-2">
+                  <span className="material-symbols-outlined text-[32px]">mark_email_read</span>
+                  <p>{t.forgotPasswordSuccess}</p>
+                </div>
+                <Link
+                  href={`/${lang}/auth/reset-password?email=${encodeURIComponent(forgotEmail.trim())}`}
+                  onClick={() => setForgotOpen(false)}
+                  className="w-full min-h-[46px] rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <span>{t.forgotPasswordGoToReset}</span>
+                  <span className="material-symbols-outlined text-[18px]">
+                    {lang === 'ar' ? 'arrow_back' : 'arrow_forward'}
+                  </span>
+                </Link>
               </div>
             ) : (
               <form onSubmit={handleForgotPassword} className="space-y-4">
-                <p className="text-xs text-text-secondary">
-                  {lang === 'ar'
-                    ? 'أدخل بريدك الإلكتروني المسجل وسنرسل لك رابط تعيين كلمة مرور جديدة.'
-                    : lang === 'fr'
-                    ? 'Entrez votre e-mail pour recevoir un lien de réinitialisation.'
-                    : 'Enter your registered email and we will send a password reset link.'}
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  {t.forgotPasswordDesc}
                 </p>
                 <input
                   type="email"
@@ -458,13 +450,7 @@ function LoginContent() {
                   disabled={forgotLoading}
                   className="w-full min-h-[46px] rounded-lg bg-primary-container hover:bg-brand-emerald text-on-primary text-sm font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {forgotLoading
-                    ? t.loading
-                    : lang === 'ar'
-                    ? 'إرسال الرابط'
-                    : lang === 'fr'
-                    ? 'Envoyer le lien'
-                    : 'Send Reset Link'}
+                  {forgotLoading ? t.loading : t.forgotPasswordSendBtn}
                 </button>
               </form>
             )}

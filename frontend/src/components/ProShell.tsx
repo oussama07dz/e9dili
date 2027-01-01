@@ -10,6 +10,7 @@ import { useStoredUser } from '@/hooks/useStoredUser';
 import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 import type { ProProfileSummary } from '@/lib/types';
 import { EqdiliMark } from './EqdiliMark';
+import EmailVerificationBanner from './EmailVerificationBanner';
 
 interface ProShellProps {
   lang: Language;
@@ -313,7 +314,10 @@ export default function ProShell({
         </aside>
 
         {/* Main View Canvas */}
-        <main className="flex-1 min-w-0">{children}</main>
+        <main className="flex-1 min-w-0">
+          <EmailVerificationBanner lang={lang} user={user} className="mb-5" />
+          {children}
+        </main>
       </div>
 
       {/* Mobile Navigation Drawer */}

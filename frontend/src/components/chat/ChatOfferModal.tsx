@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { fetchProProfile, submitQuote } from '@/lib/api';
 import { Language, translations } from '@/lib/translations';
-import { getErrorMessage } from '@/lib/types';
+import { getErrorCode, getErrorMessage } from '@/lib/types';
 
 interface ChatOfferModalProps {
   lang: Language;
@@ -36,6 +36,7 @@ export default function ChatOfferModal({
   const [loadingCredits, setLoadingCredits] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen || !token) return;
@@ -43,6 +44,7 @@ export default function ChatOfferModal({
     queueMicrotask(() => {
       if (!cancelled) {
         setError(null);
+        setErrorCode(null);
         setConfirmSpend(false);
         setLoadingCredits(true);
       }
@@ -78,6 +80,7 @@ export default function ChatOfferModal({
     e.preventDefault();
     if (!confirmSpend || insufficient || submitting) return;
     setError(null);
+    setErrorCode(null);
 
     const parsedMin = Number(priceMin);
     const parsedMax = priceMax.trim() ? Number(priceMax) : undefined;
@@ -116,7 +119,13 @@ export default function ChatOfferModal({
       onSubmitted();
       onClose();
     } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Failed to submit offer'));
+      const code = getErrorCode(err);
+      setErrorCode(code || null);
+      if (code === 'EMAIL_NOT_VERIFIED') {
+        setError(t.emailNotVerifiedAction);
+      } else {
+        setError(getErrorMessage(err, 'Failed to submit offer'));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -282,8 +291,16 @@ export default function ChatOfferModal({
           </label>
 
           {error && (
-            <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
-              {error}
+            <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs font-semibold space-y-2">
+              <p>{error}</p>
+              {errorCode === 'EMAIL_NOT_VERIFIED' && (
+                <Link
+                  href={`/${lang}/auth/verify-email`}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-brand-emerald transition-colors"
+                >
+                  <span>{t.emailNotVerifiedCta}</span>
+                </Link>
+              )}
             </div>
           )}
 
