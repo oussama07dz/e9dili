@@ -157,7 +157,6 @@ dialog::backdrop {
 }
 
 /* Typography & Internationalization */
-.font-cairo,
 .font-arabic,
 [data-lang="ar"] {
   font-family: var(--font-arabic);
