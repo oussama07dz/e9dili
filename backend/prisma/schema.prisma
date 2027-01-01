@@ -68,6 +68,11 @@ enum PaymentGateway {
   PROMO_BONUS
 }
 
+enum VerificationPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
 model Wilaya {
   code            Int              @id // 1 to 58
   nameAr          String           @map("name_ar")
@@ -103,6 +108,7 @@ model Commune {
 model User {
   id               String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   email            String?          @unique
+  emailVerifiedAt  DateTime?        @map("email_verified_at")
   phoneNumber      String?          @unique @map("phone_number")
   fullName         String           @map("full_name")
   passwordHash     String?          @map("password_hash") // Populated for manual register; null for Google-only
@@ -115,12 +121,33 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
 
-  proProfile      ProProfile?
-  serviceRequests ServiceRequest[]
-  chatMessages    ChatMessage[]
-  reviews         Review[]
+  proProfile        ProProfile?
+  serviceRequests   ServiceRequest[]
+  chatMessages      ChatMessage[]
+  reviews           Review[]
+  verificationCodes VerificationCode[]
 
   @@map("users")
+}
+
+model VerificationCode {
+  id          String              @id @default(uuid()) @db.Uuid
+  userId      String              @map("user_id") @db.Uuid
+  email       String
+  purpose     VerificationPurpose
+  codeHash    String              @map("code_hash")
+  expiresAt   DateTime            @map("expires_at")
+  attempts    Int                 @default(0)
+  maxAttempts Int                 @default(5) @map("max_attempts")
+  consumedAt  DateTime?           @map("consumed_at")
+  createdAt   DateTime            @default(now()) @map("created_at")
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, consumedAt])
+  @@index([email, purpose])
+  @@index([expiresAt])
+  @@map("verification_codes")
 }
 
 model ProProfile {
