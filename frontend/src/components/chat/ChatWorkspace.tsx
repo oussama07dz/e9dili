@@ -18,10 +18,9 @@ import ChatThreadView from './ChatThreadView';
 
 interface ChatWorkspaceProps {
   lang: Language;
-  activeRoomId?: string;
 }
 
-export default function ChatWorkspace({ lang, activeRoomId: propRoomId }: ChatWorkspaceProps) {
+export default function ChatWorkspace({ lang }: ChatWorkspaceProps) {
   const params = useParams();
   const pathname = usePathname();
   const router = useRouter();
@@ -29,7 +28,7 @@ export default function ChatWorkspace({ lang, activeRoomId: propRoomId }: ChatWo
 
   const rawParamRoomId = params?.roomId;
   const paramRoomId = Array.isArray(rawParamRoomId) ? rawParamRoomId[0] : rawParamRoomId;
-  const activeRoomId = propRoomId || (typeof paramRoomId === 'string' && paramRoomId ? paramRoomId : undefined);
+  const activeRoomId = typeof paramRoomId === 'string' && paramRoomId ? paramRoomId : undefined;
 
   const [token, setToken] = useState<string>('');
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
