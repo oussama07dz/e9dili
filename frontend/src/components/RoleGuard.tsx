@@ -82,7 +82,9 @@ export default function RoleGuard({
             shouldNotify =
               prevUser?.role !== verifiedUser.role ||
               prevUser?.id !== verifiedUser.id ||
-              prevUser?.fullName !== verifiedUser.fullName;
+              prevUser?.fullName !== verifiedUser.fullName ||
+              prevUser?.emailVerified !== verifiedUser.emailVerified ||
+              prevUser?.emailVerifiedAt !== verifiedUser.emailVerifiedAt;
           } catch {
             shouldNotify = true;
           }
