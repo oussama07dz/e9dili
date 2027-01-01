@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
-import { Resend } from 'resend';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from './notifications.service';
 
@@ -8,22 +7,14 @@ jest.mock('nodemailer', () => ({
   createTransport: jest.fn(),
 }));
 
-jest.mock('resend', () => ({
-  Resend: jest.fn(),
-}));
-
 const EMAIL_ENV_KEYS = [
   'NODE_ENV',
   'VERCEL',
-  'EMAIL_PROVIDER',
   'SMTP_HOST',
   'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
   'SMTP_FROM',
-  'RESEND_API_KEY',
-  'RESEND_FROM',
-  'RESEND_FROM_EMAIL',
   'VAPID_PUBLIC_KEY',
   'VAPID_PRIVATE_KEY',
   'FRONTEND_URL',
@@ -39,7 +30,6 @@ describe('NotificationsService', () => {
   } as unknown as PrismaService;
 
   const mockedCreateTransport = nodemailer.createTransport as jest.Mock;
-  const mockedResendCtor = Resend as unknown as jest.Mock;
 
   beforeAll(() => {
     for (const key of EMAIL_ENV_KEYS) {
@@ -70,7 +60,6 @@ describe('NotificationsService', () => {
       const sendMail = jest.fn().mockResolvedValue({ messageId: '<msg-1@gmail.com>' });
       mockedCreateTransport.mockReturnValue({ sendMail });
 
-      process.env.EMAIL_PROVIDER = ' SMTP ';
       process.env.SMTP_USER = '  alerts@eqdili.dz  ';
       process.env.SMTP_PASS = ' abcd efgh ijkl mnop ';
 
@@ -85,7 +74,6 @@ describe('NotificationsService', () => {
           pass: 'abcdefghijklmnop',
         },
       });
-      expect(mockedResendCtor).not.toHaveBeenCalled();
 
       const ok = await service.sendEmail(
         'user@example.com',
@@ -104,7 +92,7 @@ describe('NotificationsService', () => {
       });
     });
 
-    it('auto-selects SMTP when EMAIL_PROVIDER is unset and RESEND_API_KEY is absent, using custom host/port/from', async () => {
+    it('initializes SMTP with custom host, port, and from address', async () => {
       const sendMail = jest.fn().mockResolvedValue({ messageId: '<msg-2@custom>' });
       mockedCreateTransport.mockReturnValue({ sendMail });
 
@@ -139,7 +127,6 @@ describe('NotificationsService', () => {
       const sendMail = jest.fn().mockRejectedValue(Object.assign(new Error('Invalid login'), { code: 'EAUTH' }));
       mockedCreateTransport.mockReturnValue({ sendMail });
 
-      process.env.EMAIL_PROVIDER = 'smtp';
       process.env.SMTP_USER = 'alerts@eqdili.dz';
       process.env.SMTP_PASS = 'super secret app pass';
 
@@ -162,95 +149,6 @@ describe('NotificationsService', () => {
       expect(logged).not.toContain('super secret app pass');
       expect(logged).not.toContain('supersecretapppass');
       expect(logged).not.toContain(otpCode);
-      errorSpy.mockRestore();
-    });
-  });
-
-  describe('Resend mode', () => {
-    it('returns true when Resend resolves with { data: { id }, error: null }', async () => {
-      const resendSend = jest.fn().mockResolvedValue({ data: { id: 're_123' }, error: null });
-      mockedResendCtor.mockImplementation(() => ({
-        emails: { send: resendSend },
-      }));
-
-      process.env.EMAIL_PROVIDER = 'resend';
-      process.env.RESEND_API_KEY = 're_test_key';
-      process.env.RESEND_FROM = 'Eqdili <no-reply@eqdili.dz>';
-
-      const service = new NotificationsService(prisma);
-      const ok = await service.sendEmail(
-        'user@example.com',
-        'Welcome',
-        '<p>Welcome</p>',
-        'Welcome text',
-      );
-
-      expect(ok).toBe(true);
-      expect(resendSend).toHaveBeenCalledWith({
-        from: 'Eqdili <no-reply@eqdili.dz>',
-        to: 'user@example.com',
-        subject: 'Welcome',
-        html: '<p>Welcome</p>',
-        text: 'Welcome text',
-      });
-    });
-
-    it('logs structured error and returns false when Resend returns { data: null, error }', async () => {
-      const resendSend = jest.fn().mockResolvedValue({
-        data: null,
-        error: { name: 'validation_error', message: 'Domain not verified', statusCode: 403 },
-      });
-      mockedResendCtor.mockImplementation(() => ({
-        emails: { send: resendSend },
-      }));
-
-      process.env.RESEND_API_KEY = 're_secret_api_key';
-      process.env.RESEND_FROM_EMAIL = 'Eqdili <fallback@eqdili.dz>';
-
-      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
-      const service = new NotificationsService(prisma);
-      const otpCode = '654321';
-
-      const ok = await service.sendEmail(
-        'user@example.com',
-        'Verification',
-        `<p>Your code is ${otpCode}</p>`,
-        `Your code is ${otpCode}`,
-      );
-
-      expect(ok).toBe(false);
-      expect(resendSend).toHaveBeenCalledWith(
-        expect.objectContaining({ from: 'Eqdili <fallback@eqdili.dz>' }),
-      );
-      expect(errorSpy).toHaveBeenCalled();
-      const logged = errorSpy.mock.calls.map((c) => String(c[0])).join('\n');
-      expect(logged).toContain('email_send_failed');
-      expect(logged).toContain('resend');
-      expect(logged).toContain('Domain not verified');
-      expect(logged).not.toContain('re_secret_api_key');
-      expect(logged).not.toContain(otpCode);
-      errorSpy.mockRestore();
-    });
-
-    it('logs error and returns false when Resend throws', async () => {
-      const resendSend = jest.fn().mockRejectedValue(new Error('Network down'));
-      mockedResendCtor.mockImplementation(() => ({
-        emails: { send: resendSend },
-      }));
-
-      process.env.EMAIL_PROVIDER = 'resend';
-      process.env.RESEND_API_KEY = 're_secret_throw';
-
-      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
-      const service = new NotificationsService(prisma);
-
-      const ok = await service.sendEmail('user@example.com', 'Subject', '<p>Secret 999888</p>');
-
-      expect(ok).toBe(false);
-      const logged = errorSpy.mock.calls.map((c) => String(c[0])).join('\n');
-      expect(logged).toContain('Network down');
-      expect(logged).not.toContain('re_secret_throw');
-      expect(logged).not.toContain('999888');
       errorSpy.mockRestore();
     });
   });
@@ -280,20 +178,18 @@ describe('NotificationsService', () => {
       errorSpy.mockRestore();
     });
 
-    it('returns false in production when EMAIL_PROVIDER=smtp is set without SMTP credentials even if RESEND_API_KEY exists', async () => {
+    it('returns false in production when only SMTP_USER is set without SMTP_PASS', async () => {
       process.env.NODE_ENV = 'production';
-      process.env.EMAIL_PROVIDER = 'smtp';
-      process.env.RESEND_API_KEY = 're_should_not_be_used';
+      process.env.SMTP_USER = 'alerts@eqdili.dz';
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
 
       const service = new NotificationsService(prisma);
       const ok = await service.sendPasswordResetOtpEmail('prod@example.com', '112233', 'en');
 
       expect(ok).toBe(false);
-      expect(mockedResendCtor).not.toHaveBeenCalled();
+      expect(mockedCreateTransport).not.toHaveBeenCalled();
       const logged = errorSpy.mock.calls.map((c) => String(c[0])).join('\n');
       expect(logged).not.toContain('112233');
-      expect(logged).not.toContain('re_should_not_be_used');
       errorSpy.mockRestore();
     });
 
@@ -319,7 +215,6 @@ describe('NotificationsService', () => {
     beforeEach(() => {
       sendMail = jest.fn().mockResolvedValue({ messageId: '<tpl-1>' });
       mockedCreateTransport.mockReturnValue({ sendMail });
-      process.env.EMAIL_PROVIDER = 'smtp';
       process.env.SMTP_USER = 'noreply@eqdili.dz';
       process.env.SMTP_PASS = 'pass word';
       process.env.FRONTEND_URL = 'https://eqdili.dz';

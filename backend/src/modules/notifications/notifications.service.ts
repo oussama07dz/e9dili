@@ -1,11 +1,9 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { Resend } from 'resend';
 import * as nodemailer from 'nodemailer';
 import * as webpush from 'web-push';
 import { escapeHtml, getPrimaryFrontendUrl, isProductionRuntime } from '../../common/utils/env.util';
 
-type EmailProvider = 'smtp' | 'resend' | 'none';
 type EmailLocale = 'ar' | 'fr' | 'en';
 
 interface EmailTemplateContent {
@@ -177,8 +175,6 @@ function renderOtpEmail(copy: OtpEmailCopy, locale: EmailLocale, code: string, e
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
-  private emailProvider: EmailProvider = 'none';
-  private resend: Resend | null = null;
   private smtpTransporter: nodemailer.Transporter | null = null;
   private smtpFrom: string | null = null;
   private hasVapid = false;
@@ -205,88 +201,40 @@ export class NotificationsService {
   }
 
   private initializeEmailTransport() {
-    const configuredProvider = process.env.EMAIL_PROVIDER?.trim().toLowerCase() || '';
     const smtpUser = process.env.SMTP_USER?.trim() || '';
     const smtpPass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
     const hasSmtpCreds = Boolean(smtpUser && smtpPass);
-    const resendApiKey = process.env.RESEND_API_KEY?.trim() || '';
     const isProd = isProductionRuntime();
 
-    const shouldUseSmtp =
-      configuredProvider === 'smtp' ||
-      (!configuredProvider && hasSmtpCreds && !resendApiKey);
-    const shouldUseResend =
-      configuredProvider === 'resend' ||
-      (!configuredProvider && !shouldUseSmtp && Boolean(resendApiKey));
-
-    if (shouldUseSmtp) {
-      this.emailProvider = 'smtp';
-      if (hasSmtpCreds) {
-        const port = Number(process.env.SMTP_PORT || 465);
-        this.smtpTransporter = nodemailer.createTransport({
-          host: process.env.SMTP_HOST?.trim() || 'smtp.gmail.com',
-          port,
-          secure: port === 465,
-          auth: {
-            user: smtpUser,
-            pass: smtpPass,
-          },
-        });
-        this.smtpFrom = process.env.SMTP_FROM?.trim() || smtpUser;
-        this.logger.log('📧 Gmail SMTP Transactional Email initialized');
-      } else if (isProd) {
-        this.logger.error(
-          'EMAIL_PROVIDER=smtp is set, but SMTP_USER or SMTP_PASS is missing in production. Emails will fail.',
-        );
-      } else {
-        this.logger.warn(
-          'EMAIL_PROVIDER=smtp is set, but SMTP_USER or SMTP_PASS is missing. Emails will be logged in sandbox mode.',
-        );
-      }
-      return;
-    }
-
-    if (shouldUseResend) {
-      this.emailProvider = 'resend';
-      if (resendApiKey) {
-        this.resend = new Resend(resendApiKey);
-        this.logger.log('📧 Resend Transactional Email initialized');
-      } else if (isProd) {
-        this.logger.error(
-          'EMAIL_PROVIDER=resend is set, but RESEND_API_KEY is missing in production. Emails will fail.',
-        );
-      } else {
-        this.logger.warn(
-          'EMAIL_PROVIDER=resend is set, but RESEND_API_KEY is missing. Emails will be logged in sandbox mode.',
-        );
-      }
-      return;
-    }
-
-    this.emailProvider = 'none';
-    if (configuredProvider) {
-      const msg = `Unsupported EMAIL_PROVIDER="${configuredProvider}". Expected "smtp" or "resend".`;
-      if (isProd) {
-        this.logger.error(`${msg} Emails will fail.`);
-      } else {
-        this.logger.warn(`${msg} Emails will be logged in sandbox mode.`);
-      }
+    if (hasSmtpCreds) {
+      const port = Number(process.env.SMTP_PORT || 465);
+      this.smtpTransporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST?.trim() || 'smtp.gmail.com',
+        port,
+        secure: port === 465,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+      });
+      this.smtpFrom = process.env.SMTP_FROM?.trim() || smtpUser;
+      this.logger.log('📧 Gmail SMTP Transactional Email initialized');
       return;
     }
 
     if (isProd) {
       this.logger.error(
-        'No email provider credentials configured in production (configure SMTP_USER/SMTP_PASS or RESEND_API_KEY). Emails will fail.',
+        'SMTP_USER or SMTP_PASS is missing in production. Emails will fail.',
       );
     } else {
       this.logger.warn(
-        '📧 No email provider credentials found. Emails will be logged to console in sandbox mode.',
+        '📧 SMTP_USER or SMTP_PASS not configured. Emails will be logged to console in sandbox mode.',
       );
     }
   }
 
   async sendEmail(to: string, subject: string, html: string, text?: string): Promise<boolean> {
-    if (this.emailProvider === 'smtp' && this.smtpTransporter && this.smtpFrom) {
+    if (this.smtpTransporter && this.smtpFrom) {
       try {
         const info = await this.smtpTransporter.sendMail({
           from: this.smtpFrom,
@@ -319,62 +267,13 @@ export class NotificationsService {
       }
     }
 
-    if (this.emailProvider === 'resend' && this.resend) {
-      try {
-        const fromEmail =
-          process.env.RESEND_FROM?.trim() ||
-          process.env.RESEND_FROM_EMAIL?.trim() ||
-          'Eqdili <notifications@eqdili.dz>';
-        const { data, error } = await this.resend.emails.send({
-          from: fromEmail,
-          to,
-          subject,
-          html,
-          ...(text !== undefined ? { text } : {}),
-        });
-        if (error) {
-          this.logger.error(
-            JSON.stringify({
-              event: 'email_send_failed',
-              provider: 'resend',
-              to,
-              errorName: error.name || 'ResendError',
-              errorMessage: error.message || 'Unknown Resend error',
-              statusCode: (error as any).statusCode,
-            }),
-          );
-          return false;
-        }
-        this.logger.log(
-          JSON.stringify({
-            event: 'email_sent',
-            provider: 'resend',
-            to,
-            id: data?.id,
-          }),
-        );
-        return true;
-      } catch (err: any) {
-        this.logger.error(
-          JSON.stringify({
-            event: 'email_send_failed',
-            provider: 'resend',
-            to,
-            errorName: err?.name || 'Error',
-            errorMessage: err?.message || 'Unknown Resend error',
-          }),
-        );
-        return false;
-      }
-    }
-
     if (isProductionRuntime()) {
       this.logger.error(
         JSON.stringify({
           event: 'email_provider_unconfigured',
-          provider: this.emailProvider,
+          provider: 'smtp',
           to,
-          message: 'Active email provider credentials are missing in production runtime; email was not sent.',
+          message: 'SMTP credentials are missing in production runtime; email was not sent.',
         }),
       );
       return false;
