@@ -20,7 +20,7 @@ function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-export function extractApiErrorMessage(errorData: ApiErrorPayload | null | undefined, fallback: string): string {
+function extractApiErrorMessage(errorData: ApiErrorPayload | null | undefined, fallback: string): string {
   const msg = errorData?.message;
   if (Array.isArray(msg)) {
     const joined = msg.filter(Boolean).join(' • ');
@@ -32,7 +32,7 @@ export function extractApiErrorMessage(errorData: ApiErrorPayload | null | undef
   return fallback;
 }
 
-export function getApiBase(): string {
+function getApiBase(): string {
   if (process.env.NEXT_PUBLIC_API_URL) {
     return process.env.NEXT_PUBLIC_API_URL;
   }
@@ -175,17 +175,6 @@ export async function fetchRequestDetails(id: string, token?: string) {
   if (!res.ok) {
     const errorData = (await res.json().catch(() => ({}))) as ApiErrorPayload;
     throw createApiError(extractApiErrorMessage(errorData, 'Failed to fetch request'), res.status);
-  }
-  return await res.json();
-}
-
-export async function fetchRequestQuotes(requestId: string, token: string) {
-  const res = await fetch(`${getApiBase()}/quotes/request/${requestId}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || 'Failed to fetch quotes');
   }
   return await res.json();
 }
@@ -393,12 +382,6 @@ export async function submitReview(data: { requestId: string; rating: number; co
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.message || 'Failed to submit review');
   }
-  return await res.json();
-}
-
-export async function fetchProReviews(proId: string) {
-  const res = await fetch(`${getApiBase()}/reviews/pro/${proId}`);
-  if (!res.ok) return [];
   return await res.json();
 }
 
@@ -626,7 +609,7 @@ export async function clearAuthSession(silent = false): Promise<void> {
   }
 }
 
-export function getRoleHomePath(lang: string, role?: string | null): string {
+function getRoleHomePath(lang: string, role?: string | null): string {
   if (role === 'PRO') return `/${lang}/pro`;
   if (role === 'ADMIN') return `/${lang}/admin`;
   return `/${lang}`;
