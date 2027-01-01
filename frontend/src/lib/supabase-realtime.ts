@@ -2,7 +2,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-export type RealtimeSignalType = 'message' | 'room_state' | 'read';
+type RealtimeSignalType = 'message' | 'room_state' | 'read';
 
 export interface RealtimeRefreshSignal {
   type?: RealtimeSignalType;

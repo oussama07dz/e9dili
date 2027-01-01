@@ -1,7 +1,5 @@
 export type Language = 'ar' | 'fr' | 'en';
 
-export const supportedLanguages: Language[] = ['ar', 'fr', 'en'];
-
 export function resolveLanguage(raw?: string | null): Language {
   if (raw === 'fr') return 'fr';
   if (raw === 'en') return 'en';
