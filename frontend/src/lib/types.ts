@@ -1,8 +1,8 @@
 export type UserRole = 'CUSTOMER' | 'PRO' | 'ADMIN';
 
-export type ProKycStatus = 'UNSUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
+type ProKycStatus = 'UNSUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
-export interface ApiError extends Error {
+interface ApiError extends Error {
   status?: number;
   code?: string;
 }
@@ -71,24 +71,12 @@ export interface ServiceSummary {
   isActive?: boolean;
 }
 
-export interface CategorySummary {
-  id?: number;
-  slug?: string;
-  nameAr?: string;
-  nameFr?: string;
-  nameEn?: string;
-  iconName?: string | null;
-  displayOrder?: number;
-  isActive?: boolean;
-  services?: ServiceSummary[];
-}
-
-export interface ProServiceLink {
+interface ProServiceLink {
   slug?: string;
   service?: ServiceSummary;
 }
 
-export interface ProCommuneCoverageLink {
+interface ProCommuneCoverageLink {
   communeId: number;
   commune?: CommuneSummary;
 }
@@ -137,15 +125,7 @@ export interface AuthUser {
   proProfile?: ProProfileSummary | null;
 }
 
-export interface AuthResponse {
-  accessToken?: string;
-  token?: string;
-  user?: AuthUser;
-  proProfile?: ProProfileSummary | null;
-  message?: string;
-}
-
-export interface QuoteItem {
+interface QuoteItem {
   id: string;
   requestId?: string;
   proId?: string;
@@ -161,7 +141,7 @@ export interface QuoteItem {
 
 export type ChatAttachmentType = 'IMAGE' | 'VOICE_NOTE';
 
-export interface ChatMessageDto {
+interface ChatMessageDto {
   id: string;
   roomId?: string;
   senderId: string;

@@ -1,6 +1,6 @@
 import { Language } from './translations';
 
-export interface CatalogCategoryService {
+interface CatalogCategoryService {
   id: string;
   slug: string;
   nameAr: string;
