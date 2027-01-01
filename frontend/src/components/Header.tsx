@@ -10,7 +10,6 @@ import { useStoredUser } from '@/hooks/useStoredUser';
 import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 import { getFileUrl, clearAuthSession, fetchWilayas } from '@/lib/api';
 import { EqdiliMark } from './EqdiliMark';
-import AuthModal from './AuthModal';
 import {
   Download,
   User,
@@ -32,7 +31,6 @@ export default function Header({ lang }: { lang: Language }) {
   const router = useRouter();
   const { isInstallable, triggerInstall } = usePwaInstall();
 
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const currentUser = useStoredUser(true);
   const segments = (pathname || '').split('/').filter(Boolean);
   const subRoute = segments.slice(1).join('/');
@@ -525,16 +523,6 @@ export default function Header({ lang }: { lang: Language }) {
         </div>
       </header>
 
-      {authModalOpen && !currentUser && (
-        <AuthModal
-          isOpen={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
-          lang={lang}
-          onSuccess={() => {
-            window.dispatchEvent(new Event('auth-change'));
-          }}
-        />
-      )}
     </>
   );
 }
