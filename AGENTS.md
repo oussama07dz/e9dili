@@ -100,7 +100,7 @@ e9dili/
 │   │   │   └── api/
 │   │   │       └── auth/session/   # Next.js session cookie bridge route
 │   │   ├── components/             # Custom Tailwind UI components, shells, guards, modals
-│   │   ├── hooks/                  # useAudioRecorder, useGoogleSignIn, usePwaInstall, useSocket
+│   │   ├── hooks/                  # useAudioRecorder, usePwaInstall, useSocket
 │   │   ├── lib/                    # API client, catalog helpers, translations (ar/fr/en)
 │   │   └── types/                  # TypeScript declarations (e.g. google.d.ts)
 │   └── package.json
