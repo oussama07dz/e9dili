@@ -25,6 +25,7 @@ export class GoogleAuthDto {
 
 export class ForgotPasswordDto {
   @ApiProperty({ example: 'user@example.com' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsEmail()
   @IsNotEmpty()
   @MaxLength(160)
@@ -32,10 +33,35 @@ export class ForgotPasswordDto {
 }
 
 export class ResetPasswordDto {
-  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsIn...' })
+  @ApiPropertyOptional({
+    example: 'user@example.com',
+    description: 'Account email address (required for OTP reset flow)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsEmail()
+  @MaxLength(160)
+  email?: string;
+
+  @ApiPropertyOptional({
+    example: '123456',
+    description: '6-digit password reset OTP code (required for OTP reset flow)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'Reset code must be a 6-digit number' })
+  code?: string;
+
+  @ApiPropertyOptional({
+    example: 'eyJhbGciOiJIUzI1NiIsIn...',
+    description: 'Legacy HS256 password reset token (supported for in-flight reset links)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
-  token: string;
+  token?: string;
 
   @ApiProperty({ example: 'NewSecret123!' })
   @IsString()
