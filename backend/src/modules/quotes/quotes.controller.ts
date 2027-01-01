@@ -18,6 +18,7 @@ import { QuotesService } from './quotes.service';
 import { CreateQuoteDto } from './dto/create-quote.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { VerifiedEmailGuard } from '../../common/guards/verified-email.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
@@ -30,6 +31,7 @@ export class QuotesController {
   constructor(private readonly quotesService: QuotesService) {}
 
   @Post()
+  @UseGuards(VerifiedEmailGuard)
   @Roles(UserRole.PRO)
   @ApiOperation({
     summary: 'Artisan submits a price estimate (Devis)',
@@ -38,7 +40,11 @@ export class QuotesController {
   })
   @ApiResponse({ status: 201, description: 'Quote successfully submitted' })
   @ApiResponse({ status: 400, description: 'Insufficient wallet credits or quote cap reached' })
-  @ApiResponse({ status: 403, description: 'Artisan KYC not approved' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Artisan KYC not approved, or email address is not verified (EMAIL_NOT_VERIFIED)',
+  })
   async submitQuote(
     @CurrentUser('id') proUserId: string,
     @Body() dto: CreateQuoteDto,

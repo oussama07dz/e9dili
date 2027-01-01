@@ -18,6 +18,7 @@ import { RequestsService } from './requests.service';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { VerifiedEmailGuard } from '../../common/guards/verified-email.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '@prisma/client';
@@ -28,7 +29,7 @@ export class RequestsController {
   constructor(private readonly requestsService: RequestsService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, VerifiedEmailGuard)
   @Roles(UserRole.CUSTOMER)
   @ApiBearerAuth()
   @ApiOperation({
@@ -39,7 +40,11 @@ export class RequestsController {
   @ApiResponse({ status: 201, description: 'Request created and ready for spatial dispatch' })
   @ApiResponse({ status: 400, description: 'Invalid input or commune/wilaya validation failed' })
   @ApiResponse({ status: 401, description: 'Authentication required' })
-  @ApiResponse({ status: 403, description: 'Pro accounts cannot submit customer service requests' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Pro accounts cannot submit customer service requests, or email address is not verified (EMAIL_NOT_VERIFIED)',
+  })
   async createRequest(
     @Body() dto: CreateRequestDto,
     @CurrentUser() currentUser: any,
