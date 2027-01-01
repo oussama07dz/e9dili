@@ -11,8 +11,10 @@ import {
   ResetPasswordDto,
   UpdateProfileDto,
   ChangePasswordDto,
+  VerifyEmailDto,
+  ResendVerificationDto,
 } from './dto/auth-extra.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtAuthGuard, OptionalJwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { isProductionRuntime } from '../../common/utils/env.util';
 
@@ -119,16 +121,48 @@ export class AuthController {
     return this.authService.resetPassword(dto);
   }
 
+  @Post('verify-email')
+  @HttpCode(200)
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Verify email address using a 6-digit OTP code' })
+  @ApiResponse({ status: 200, description: 'Email verified successfully' })
+  @ApiResponse({ status: 400, description: 'Invalid, expired, or already used code' })
+  @ApiResponse({ status: 429, description: 'Too many invalid attempts (OTP locked)' })
+  async verifyEmail(
+    @Body() dto: VerifyEmailDto,
+    @CurrentUser() currentUser: any,
+  ) {
+    return this.authService.verifyEmail(dto, currentUser);
+  }
+
+  @Post('resend-verification')
+  @HttpCode(200)
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Resend email verification OTP code' })
+  @ApiResponse({ status: 200, description: 'Verification code dispatched (enumeration-safe when unauthenticated)' })
+  @ApiResponse({ status: 429, description: 'Resend cooldown or rate limit active (authenticated)' })
+  async resendVerification(
+    @Body() dto: ResendVerificationDto,
+    @CurrentUser() currentUser: any,
+  ) {
+    return this.authService.resendVerification(dto, currentUser);
+  }
+
   @Get('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get current authenticated user profile' })
   @ApiResponse({ status: 200, description: 'Current user profile' })
   async getProfile(@CurrentUser() user: any) {
+    const emailVerifiedAt = user.emailVerifiedAt ?? null;
     return {
       id: user.id,
       fullName: user.fullName,
       email: user.email,
+      emailVerified: Boolean(emailVerifiedAt),
+      emailVerifiedAt,
       phoneNumber: user.phoneNumber,
       role: user.role,
       languagePref: user.languagePref,

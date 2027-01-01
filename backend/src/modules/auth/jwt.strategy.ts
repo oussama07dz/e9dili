@@ -33,6 +33,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         id: true,
         fullName: true,
         email: true,
+        emailVerifiedAt: true,
         phoneNumber: true,
         role: true,
         languagePref: true,
@@ -63,6 +64,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     const { passwordHash: _passwordHash, ...safeUser } = user;
-    return safeUser;
+    return {
+      ...safeUser,
+      emailVerified: Boolean(safeUser.emailVerifiedAt),
+    };
   }
 }

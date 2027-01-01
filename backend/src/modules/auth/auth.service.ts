@@ -1,5 +1,8 @@
 import {
   Injectable,
+  Logger,
+  HttpException,
+  HttpStatus,
   ConflictException,
   UnauthorizedException,
   BadRequestException,
@@ -11,6 +14,13 @@ import * as bcrypt from 'bcrypt';
 import { OAuth2Client } from 'google-auth-library';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import {
+  OtpService,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  type ConsumeOtpFailure,
+  type IssueOtpFailure,
+  type IssueOtpSuccess,
+} from './otp.service';
 import {
   computePasswordVersion,
   escapeHtml,
@@ -26,25 +36,36 @@ import {
   ResetPasswordDto,
   UpdateProfileDto,
   ChangePasswordDto,
+  VerifyEmailDto,
+  ResendVerificationDto,
 } from './dto/auth-extra.dto';
 import {
   looksLikePhoneNumber,
   normalizeAlgerianPhone,
   tryNormalizeAlgerianPhone,
 } from '../../common/utils/phone.util';
-import { PaymentGateway, TransactionType, UserRole } from '@prisma/client';
+import {
+  PaymentGateway,
+  TransactionType,
+  UserRole,
+  VerificationPurpose,
+} from '@prisma/client';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESET_TOKEN_AUDIENCE = 'eqdili-pwd-reset';
+const GENERIC_RESEND_MESSAGE =
+  'If an unverified account exists for this email, a verification code has been sent.';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private googleClient: OAuth2Client;
 
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
     private notificationsService: NotificationsService,
+    private otpService: OtpService,
   ) {
     this.googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
   }
@@ -101,19 +122,14 @@ export class AuthService {
     }
 
     const token = this.generateToken(user);
+    const verificationEmailSent = normalizedEmail
+      ? await this.dispatchVerificationEmail(user)
+      : false;
 
     return {
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        role: user.role,
-        languagePref: user.languagePref,
-        avatarUrl: user.avatarUrl,
-        proProfile: null,
-      },
+      user: this.buildUserSummary(user),
       accessToken: token,
+      verificationEmailSent,
     };
   }
 
@@ -262,25 +278,18 @@ export class AuthService {
     }
 
     const token = this.generateToken(created.user);
+    const verificationEmailSent = normalizedEmail
+      ? await this.dispatchVerificationEmail(created.user)
+      : false;
 
     return {
-      user: {
-        id: created.user.id,
-        fullName: created.user.fullName,
-        email: created.user.email,
-        phoneNumber: created.user.phoneNumber,
-        role: created.user.role,
-        languagePref: created.user.languagePref,
-        avatarUrl: created.user.avatarUrl,
-        proProfile: {
-          id: created.proProfile.id,
-          businessName: created.proProfile.businessName,
-          kycStatus: created.proProfile.kycStatus,
-          walletBalanceCredits: created.proProfile.walletBalanceCredits,
-        },
-      },
+      user: this.buildUserSummary({
+        ...created.user,
+        proProfile: created.proProfile,
+      }),
       proProfile: created.proProfile,
       accessToken: token,
+      verificationEmailSent,
     };
   }
 
@@ -291,11 +300,11 @@ export class AuthService {
 
     const orClauses: Array<Record<string, string>> = [];
     if (identifier.includes('@')) {
-      orClauses.push({ email: identifier.toLowerCase() });
+      orClauses.push({ email: identifier.toLowerCase().trim() });
     } else if (normalizedPhone) {
       orClauses.push({ phoneNumber: normalizedPhone });
     } else {
-      orClauses.push({ email: identifier.toLowerCase() });
+      orClauses.push({ email: identifier.toLowerCase().trim() });
     }
 
     const user = await this.prisma.user.findFirst({
@@ -323,22 +332,7 @@ export class AuthService {
     const token = this.generateToken(user);
 
     return {
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        role: user.role,
-        languagePref: user.languagePref,
-        proProfile: user.proProfile
-          ? {
-              id: user.proProfile.id,
-              businessName: user.proProfile.businessName,
-              kycStatus: user.proProfile.kycStatus,
-              walletBalanceCredits: user.proProfile.walletBalanceCredits,
-            }
-          : null,
-      },
+      user: this.buildUserSummary(user),
       accessToken: token,
     };
   }
@@ -379,7 +373,7 @@ export class AuthService {
       throw new BadRequestException('Google account does not provide an email address');
     }
 
-    const normalizedEmail = email.toLowerCase();
+    const normalizedEmail = email.toLowerCase().trim();
 
     // First look up by verified Google sub ID
     let user = await this.prisma.user.findFirst({
@@ -413,6 +407,9 @@ export class AuthService {
         updateData.googleId = googleId;
         updateData.avatarUrl = user.avatarUrl || picture;
       }
+      if (emailVerified && !user.emailVerifiedAt) {
+        updateData.emailVerifiedAt = new Date();
+      }
       // Enforce same Customer->Pro conversion invariant as ProService
       if (user.role === UserRole.CUSTOMER && dto.role === UserRole.PRO) {
         const customerRequestsCount = await this.prisma.serviceRequest.count({
@@ -440,6 +437,7 @@ export class AuthService {
         data: {
           fullName: name || 'Google User',
           email: normalizedEmail,
+          emailVerifiedAt: new Date(),
           googleId,
           avatarUrl: picture,
           role: dto.role === 'PRO' ? UserRole.PRO : UserRole.CUSTOMER,
@@ -451,22 +449,7 @@ export class AuthService {
     const token = this.generateToken(user);
 
     return {
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        role: user.role,
-        avatarUrl: user.avatarUrl,
-        proProfile: user.proProfile
-          ? {
-              id: user.proProfile.id,
-              businessName: user.proProfile.businessName,
-              kycStatus: user.proProfile.kycStatus,
-              walletBalanceCredits: user.proProfile.walletBalanceCredits,
-            }
-          : null,
-      },
+      user: this.buildUserSummary(user),
       accessToken: token,
     };
   }
@@ -584,23 +567,7 @@ export class AuthService {
       },
     });
 
-    return {
-      id: updatedUser.id,
-      fullName: updatedUser.fullName,
-      email: updatedUser.email,
-      phoneNumber: updatedUser.phoneNumber,
-      role: updatedUser.role,
-      languagePref: updatedUser.languagePref,
-      avatarUrl: updatedUser.avatarUrl,
-      proProfile: updatedUser.proProfile
-        ? {
-            id: updatedUser.proProfile.id,
-            businessName: updatedUser.proProfile.businessName,
-            kycStatus: updatedUser.proProfile.kycStatus,
-            walletBalanceCredits: updatedUser.proProfile.walletBalanceCredits,
-          }
-        : null,
-    };
+    return this.buildUserSummary(updatedUser);
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {
@@ -632,6 +599,346 @@ export class AuthService {
     });
 
     return { success: true, message: 'Password updated successfully' };
+  }
+
+  async verifyEmail(dto: VerifyEmailDto, currentUser?: { id: string } | null) {
+    const isAuthenticated = Boolean(currentUser?.id);
+    const providedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
+
+    let user: any;
+    if (isAuthenticated) {
+      user = await this.prisma.user.findUnique({
+        where: { id: currentUser!.id },
+        include: { proProfile: true },
+      });
+      if (!user || user.isActive === false) {
+        throw new UnauthorizedException('User account not found or disabled');
+      }
+      if (!user.email) {
+        throw new BadRequestException('No email address is associated with this account');
+      }
+      if (providedEmail && providedEmail !== user.email.toLowerCase().trim()) {
+        throw new BadRequestException('Email does not match the authenticated account');
+      }
+    } else {
+      if (!providedEmail) {
+        throw new BadRequestException('Email is required to verify your account');
+      }
+      user = await this.prisma.user.findUnique({
+        where: { email: providedEmail },
+        include: { proProfile: true },
+      });
+      if (!user || !user.email || user.isActive === false) {
+        throw new BadRequestException({
+          message: 'Invalid or expired verification code',
+          code: 'OTP_INVALID',
+        });
+      }
+    }
+
+    if (user.emailVerifiedAt) {
+      if (isAuthenticated) {
+        return {
+          success: true,
+          alreadyVerified: true,
+          user: this.buildUserSummary(user),
+        };
+      }
+      return {
+        success: true,
+        alreadyVerified: true,
+        message: 'Email is already verified',
+      };
+    }
+
+    const targetEmail = user.email.toLowerCase().trim();
+
+    // Do NOT throw inside $transaction so failed-attempt increments commit atomically
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const consumeResult = await this.otpService.consumeVerificationCode(
+        user.id,
+        targetEmail,
+        VerificationPurpose.EMAIL_VERIFICATION,
+        dto.code,
+        tx,
+      );
+      if (!consumeResult.consumed) {
+        return { consumeResult, updatedUser: null };
+      }
+      const updatedUser = await tx.user.update({
+        where: { id: user.id },
+        data: { emailVerifiedAt: new Date() },
+        include: { proProfile: true },
+      });
+      return { consumeResult, updatedUser };
+    });
+
+    if (!outcome.consumeResult.consumed) {
+      const { reason, remainingAttempts } = outcome.consumeResult as ConsumeOtpFailure;
+      if (reason === 'MAX_ATTEMPTS') {
+        throw new HttpException(
+          {
+            message: 'Too many invalid attempts. Please request a new verification code.',
+            code: 'OTP_LOCKED',
+            remainingAttempts: 0,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      if (reason === 'EXPIRED') {
+        throw new BadRequestException({
+          message: 'Verification code has expired. Please request a new code.',
+          code: 'OTP_EXPIRED',
+        });
+      }
+      if (reason === 'ALREADY_CONSUMED') {
+        throw new BadRequestException({
+          message: 'Verification code has already been used. Please request a new code.',
+          code: 'OTP_USED',
+        });
+      }
+      if (reason === 'INVALID_CODE') {
+        throw new BadRequestException({
+          message: 'Invalid verification code',
+          code: 'OTP_INVALID',
+          remainingAttempts,
+        });
+      }
+      throw new BadRequestException({
+        message: 'Invalid or expired verification code',
+        code: 'OTP_INVALID',
+      });
+    }
+
+    return {
+      success: true,
+      alreadyVerified: false,
+      user: this.buildUserSummary(outcome.updatedUser),
+    };
+  }
+
+  async resendVerification(
+    dto: ResendVerificationDto,
+    currentUser?: { id: string } | null,
+  ) {
+    const isAuthenticated = Boolean(currentUser?.id);
+
+    if (isAuthenticated) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: currentUser!.id },
+        select: {
+          id: true,
+          email: true,
+          emailVerifiedAt: true,
+          languagePref: true,
+          isActive: true,
+        },
+      });
+      if (!user || user.isActive === false) {
+        throw new UnauthorizedException('User account not found or disabled');
+      }
+      if (!user.email) {
+        throw new BadRequestException('No email address is associated with this account');
+      }
+      if (user.emailVerifiedAt) {
+        return {
+          success: true,
+          alreadyVerified: true,
+          message: 'Email is already verified',
+        };
+      }
+
+      const issued = await this.otpService.issueVerificationCode(
+        user.id,
+        user.email,
+        VerificationPurpose.EMAIL_VERIFICATION,
+      );
+
+      if (!issued.issued) {
+        const failure = issued as IssueOtpFailure;
+        const message =
+          failure.reason === 'DAILY_LIMIT'
+            ? 'Daily verification email limit reached. Please try again later.'
+            : failure.reason === 'HOURLY_LIMIT'
+              ? 'Hourly verification email limit reached. Please try again later.'
+              : 'Please wait before requesting another verification code.';
+        throw new HttpException(
+          {
+            message,
+            code: failure.reason,
+            retryAfterSeconds: failure.retryAfterSeconds,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const issuedOk = issued as IssueOtpSuccess;
+      const verificationEmailSent = await this.sendOtpEmailSafely(
+        user.id,
+        user.email,
+        issuedOk.code,
+        user.languagePref,
+        issuedOk.expiresMinutes,
+      );
+
+      return {
+        success: true,
+        verificationEmailSent,
+        expiresAt: issuedOk.expiresAt,
+        retryAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+        message: verificationEmailSent
+          ? 'Verification code has been sent to your email address.'
+          : 'Verification code was generated, but the email could not be delivered. Please try again shortly.',
+      };
+    }
+
+    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
+    if (!normalizedEmail) {
+      throw new BadRequestException('Email is required');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        emailVerifiedAt: true,
+        languagePref: true,
+        isActive: true,
+      },
+    });
+
+    if (!user || !user.email || user.isActive === false || user.emailVerifiedAt) {
+      return {
+        success: true,
+        message: GENERIC_RESEND_MESSAGE,
+      };
+    }
+
+    const issued = await this.otpService.issueVerificationCode(
+      user.id,
+      user.email,
+      VerificationPurpose.EMAIL_VERIFICATION,
+    );
+
+    if (issued.issued) {
+      const issuedOk = issued as IssueOtpSuccess;
+      await this.sendOtpEmailSafely(
+        user.id,
+        user.email,
+        issuedOk.code,
+        user.languagePref,
+        issuedOk.expiresMinutes,
+      );
+    }
+
+    return {
+      success: true,
+      message: GENERIC_RESEND_MESSAGE,
+    };
+  }
+
+  private async dispatchVerificationEmail(user: {
+    id: string;
+    email?: string | null;
+    languagePref?: string | null;
+  }): Promise<boolean> {
+    if (!user.email) {
+      return false;
+    }
+    try {
+      const issued = await this.otpService.issueVerificationCode(
+        user.id,
+        user.email,
+        VerificationPurpose.EMAIL_VERIFICATION,
+      );
+      if (!issued.issued) {
+        const failure = issued as IssueOtpFailure;
+        this.logger.warn(
+          `Skipped signup verification OTP for user ${user.id}: ${failure.reason}`,
+        );
+        return false;
+      }
+      const issuedOk = issued as IssueOtpSuccess;
+      return this.sendOtpEmailSafely(
+        user.id,
+        user.email,
+        issuedOk.code,
+        user.languagePref,
+        issuedOk.expiresMinutes,
+      );
+    } catch (err: any) {
+      this.logger.warn(
+        `Failed to issue signup verification OTP for user ${user.id}: ${err?.message || 'Unknown error'}`,
+      );
+      return false;
+    }
+  }
+
+  private async sendOtpEmailSafely(
+    userId: string,
+    email: string,
+    code: string,
+    languagePref: string | null | undefined,
+    expiresMinutes: number,
+  ): Promise<boolean> {
+    try {
+      const sent = await this.notificationsService.sendVerificationOtpEmail(
+        email,
+        code,
+        languagePref || 'fr',
+        expiresMinutes,
+      );
+      if (!sent) {
+        this.logger.warn(
+          `Verification OTP email delivery returned false for user ${userId}`,
+        );
+      }
+      return Boolean(sent);
+    } catch (err: any) {
+      this.logger.warn(
+        `Verification OTP email delivery failed for user ${userId}: ${err?.message || 'Unknown error'}`,
+      );
+      return false;
+    }
+  }
+
+  private buildUserSummary(user: {
+    id: string;
+    fullName: string;
+    email: string | null;
+    emailVerifiedAt?: Date | null;
+    phoneNumber: string | null;
+    role: string;
+    languagePref?: string | null;
+    avatarUrl?: string | null;
+    proProfile?: {
+      id: string;
+      businessName: string;
+      kycStatus: string;
+      walletBalanceCredits: number;
+    } | null;
+  }) {
+    const emailVerifiedAt = user.emailVerifiedAt ?? null;
+    return {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      emailVerified: Boolean(emailVerifiedAt),
+      emailVerifiedAt,
+      phoneNumber: user.phoneNumber,
+      role: user.role,
+      languagePref: user.languagePref ?? 'fr',
+      avatarUrl: user.avatarUrl ?? null,
+      proProfile: user.proProfile
+        ? {
+            id: user.proProfile.id,
+            businessName: user.proProfile.businessName,
+            kycStatus: user.proProfile.kycStatus,
+            walletBalanceCredits: user.proProfile.walletBalanceCredits,
+          }
+        : null,
+    };
   }
 
   private generateToken(user: {

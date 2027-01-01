@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
+import { OtpService } from './otp.service';
+import { JwtStrategy } from './jwt.strategy';
 import { PrismaService } from '../../database/prisma.service';
 import { JwtService } from '@nestjs/jwt';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -9,15 +11,18 @@ import {
   NotFoundException,
   ForbiddenException,
   UnauthorizedException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { UserRole } from '@prisma/client';
+import { UserRole, VerificationPurpose } from '@prisma/client';
 
 describe('AuthService Profile & Security Unit Tests', () => {
   let service: AuthService;
   let prisma: any;
   let jwtService: any;
   let notificationsService: any;
+  let otpService: any;
   const origGoogleClientId = process.env.GOOGLE_CLIENT_ID;
 
   beforeEach(async () => {
@@ -37,6 +42,13 @@ describe('AuthService Profile & Security Unit Tests', () => {
       walletTransaction: { create: jest.fn() },
       proService: { createMany: jest.fn() },
       proCommuneCoverage: { createMany: jest.fn() },
+      verificationCode: {
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+        findUnique: jest.fn(),
+        updateMany: jest.fn(),
+        create: jest.fn(),
+      },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
 
@@ -46,7 +58,22 @@ describe('AuthService Profile & Security Unit Tests', () => {
     };
 
     notificationsService = {
-      sendEmail: jest.fn(),
+      sendEmail: jest.fn().mockResolvedValue(true),
+      sendVerificationOtpEmail: jest.fn().mockResolvedValue(true),
+    };
+
+    otpService = {
+      issueVerificationCode: jest.fn().mockResolvedValue({
+        issued: true,
+        id: 'otp-1',
+        code: '123456',
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+        expiresMinutes: 15,
+      }),
+      consumeVerificationCode: jest.fn().mockResolvedValue({
+        consumed: true,
+        recordId: 'otp-1',
+      }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -55,6 +82,7 @@ describe('AuthService Profile & Security Unit Tests', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: JwtService, useValue: jwtService },
         { provide: NotificationsService, useValue: notificationsService },
+        { provide: OtpService, useValue: otpService },
       ],
     }).compile();
 
@@ -73,6 +101,7 @@ describe('AuthService Profile & Security Unit Tests', () => {
         id: 'user-uuid-1',
         fullName: 'Youcef Benali',
         email: 'youcef@example.com',
+        emailVerifiedAt: null,
         phoneNumber: '+213555123456',
         role: 'CUSTOMER',
         languagePref: 'ar',
@@ -96,6 +125,8 @@ describe('AuthService Profile & Security Unit Tests', () => {
         include: { proProfile: true },
       });
       expect(result.phoneNumber).toBe('+213555123456');
+      expect(result.emailVerified).toBe(false);
+      expect(result.emailVerifiedAt).toBeNull();
     });
 
     it('should reject update if phone number belongs to another user', async () => {
@@ -189,17 +220,138 @@ describe('AuthService Profile & Security Unit Tests', () => {
         proProfile: null,
       });
       prisma.serviceRequest.count.mockResolvedValue(0);
+      const verifiedAt = new Date();
       prisma.user.update.mockResolvedValue({
         id: 'user-uuid-existing',
         fullName: 'Test Pro',
         email: 'testpro@example.com',
+        emailVerifiedAt: verifiedAt,
         googleId: 'google-sub-123',
         role: UserRole.PRO,
+        languagePref: 'fr',
+        avatarUrl: null,
+        phoneNumber: null,
         proProfile: null,
       });
 
       const res = await service.googleAuth({ idToken: 'mock_google_id_token', role: 'PRO' });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-uuid-existing' },
+        data: expect.objectContaining({
+          role: UserRole.PRO,
+          emailVerifiedAt: expect.any(Date),
+        }),
+        include: { proProfile: true },
+      });
       expect(res.user.role).toBe(UserRole.PRO);
+      expect(res.user.languagePref).toBe('fr');
+      expect(res.user.emailVerified).toBe(true);
+      expect(res.user.emailVerifiedAt).toBeInstanceOf(Date);
+      expect(otpService.issueVerificationCode).not.toHaveBeenCalled();
+      expect(notificationsService.sendVerificationOtpEmail).not.toHaveBeenCalled();
+    });
+
+    it('should trim Google email and set emailVerifiedAt immediately on new account without sending OTP', async () => {
+      (service as any).googleClient = {
+        verifyIdToken: jest.fn().mockResolvedValue({
+          getPayload: () => ({
+            email: '  NewGoogle@Example.COM  ',
+            email_verified: true,
+            name: 'New Google User',
+            sub: 'google-sub-new',
+            picture: 'https://example.com/pic.png',
+          }),
+        }),
+      };
+
+      prisma.user.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      const verifiedDate = new Date();
+      prisma.user.create.mockResolvedValue({
+        id: 'google-new-1',
+        fullName: 'New Google User',
+        email: 'newgoogle@example.com',
+        emailVerifiedAt: verifiedDate,
+        googleId: 'google-sub-new',
+        avatarUrl: 'https://example.com/pic.png',
+        languagePref: 'ar',
+        phoneNumber: null,
+        role: UserRole.CUSTOMER,
+        proProfile: null,
+      });
+
+      const res = await service.googleAuth({ idToken: 'tok' });
+
+      expect(prisma.user.findFirst).toHaveBeenNthCalledWith(2, {
+        where: { email: 'newgoogle@example.com' },
+        include: { proProfile: true },
+      });
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          email: 'newgoogle@example.com',
+          emailVerifiedAt: expect.any(Date),
+        }),
+        include: { proProfile: true },
+      });
+      expect(res.user.emailVerified).toBe(true);
+      expect(res.user.emailVerifiedAt).toEqual(verifiedDate);
+      expect(res.user.languagePref).toBe('ar');
+      expect(otpService.issueVerificationCode).not.toHaveBeenCalled();
+    });
+
+    it('should mark emailVerifiedAt when linking an existing unverified account via verified Google OAuth', async () => {
+      (service as any).googleClient = {
+        verifyIdToken: jest.fn().mockResolvedValue({
+          getPayload: () => ({
+            email: '  Existing@Example.COM ',
+            email_verified: true,
+            name: 'Existing User',
+            sub: 'google-sub-link',
+          }),
+        }),
+      };
+
+      prisma.user.findFirst
+        .mockResolvedValueOnce(null) // by googleId
+        .mockResolvedValueOnce({
+          id: 'existing-1',
+          fullName: 'Existing User',
+          email: 'existing@example.com',
+          emailVerifiedAt: null,
+          googleId: null,
+          avatarUrl: null,
+          languagePref: 'fr',
+          role: UserRole.CUSTOMER,
+          isActive: true,
+          proProfile: null,
+        });
+      prisma.user.update.mockImplementation(async ({ data }: any) => ({
+        id: 'existing-1',
+        fullName: 'Existing User',
+        email: 'existing@example.com',
+        emailVerifiedAt: data.emailVerifiedAt,
+        googleId: data.googleId,
+        avatarUrl: null,
+        languagePref: 'fr',
+        phoneNumber: null,
+        role: UserRole.CUSTOMER,
+        proProfile: null,
+      }));
+
+      const res = await service.googleAuth({ idToken: 'tok' });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'existing-1' },
+        data: expect.objectContaining({
+          googleId: 'google-sub-link',
+          emailVerifiedAt: expect.any(Date),
+        }),
+        include: { proProfile: true },
+      });
+      expect(res.user.emailVerified).toBe(true);
+      expect(res.user.emailVerifiedAt).toBeInstanceOf(Date);
+      expect(notificationsService.sendVerificationOtpEmail).not.toHaveBeenCalled();
     });
 
     it('should forbid OAuth escalation to ADMIN role', async () => {
@@ -356,6 +508,74 @@ describe('AuthService Profile & Security Unit Tests', () => {
         }),
       );
       expect(res.user.id).toBe('new-user-1');
+      expect(res.user.emailVerified).toBe(false);
+      expect(res.user.emailVerifiedAt).toBeNull();
+      expect(res.verificationEmailSent).toBe(true);
+      expect(otpService.issueVerificationCode).toHaveBeenCalledWith(
+        'new-user-1',
+        'amine@example.com',
+        VerificationPurpose.EMAIL_VERIFICATION,
+      );
+      expect(notificationsService.sendVerificationOtpEmail).toHaveBeenCalledWith(
+        'amine@example.com',
+        '123456',
+        'ar',
+        15,
+      );
+    });
+
+    it('should skip OTP on phone-only signup', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({
+        id: 'phone-user-1',
+        fullName: 'Phone Only',
+        email: null,
+        emailVerifiedAt: null,
+        phoneNumber: '+213661234567',
+        role: UserRole.CUSTOMER,
+        languagePref: 'fr',
+        avatarUrl: null,
+      });
+
+      const res = await service.register({
+        fullName: 'Phone Only',
+        phoneNumber: '0661234567',
+        password: 'Password123!',
+      });
+
+      expect(res.verificationEmailSent).toBe(false);
+      expect(res.user.emailVerified).toBe(false);
+      expect(res.user.emailVerifiedAt).toBeNull();
+      expect(otpService.issueVerificationCode).not.toHaveBeenCalled();
+      expect(notificationsService.sendVerificationOtpEmail).not.toHaveBeenCalled();
+    });
+
+    it('should not fail signup when verification email delivery fails transiently', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({
+        id: 'new-user-2',
+        fullName: 'Amine',
+        email: 'amine2@example.com',
+        emailVerifiedAt: null,
+        phoneNumber: '+213661234568',
+        role: UserRole.CUSTOMER,
+        languagePref: 'en',
+        avatarUrl: null,
+      });
+      notificationsService.sendVerificationOtpEmail.mockRejectedValueOnce(new Error('SMTP timeout'));
+
+      const res = await service.register({
+        fullName: 'Amine',
+        email: 'amine2@example.com',
+        phoneNumber: '0661234568',
+        password: 'Password123!',
+        languagePref: 'en',
+      });
+
+      expect(res.accessToken).toBe('mock_jwt_token');
+      expect(res.verificationEmailSent).toBe(false);
+      expect(res.user.emailVerified).toBe(false);
+      expect(res.user.emailVerifiedAt).toBeNull();
     });
 
     it('should atomically create User, ProProfile, welcome bonus, and ProService on registerPro', async () => {
@@ -401,6 +621,341 @@ describe('AuthService Profile & Security Unit Tests', () => {
       expect(prisma.proService.createMany).toHaveBeenCalled();
       expect(res.user.role).toBe(UserRole.PRO);
       expect(res.proProfile.id).toBe('pro-profile-1');
+      expect(res.verificationEmailSent).toBe(true);
+      expect(res.user.emailVerified).toBe(false);
+      expect(res.user.emailVerifiedAt).toBeNull();
+      expect(otpService.issueVerificationCode).toHaveBeenCalledWith(
+        'pro-user-1',
+        'karim@example.com',
+        VerificationPurpose.EMAIL_VERIFICATION,
+      );
+      expect(notificationsService.sendVerificationOtpEmail).toHaveBeenCalledWith(
+        'karim@example.com',
+        '123456',
+        'ar',
+        15,
+      );
+    });
+
+    it('should skip OTP on phone-only registerPro', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.commune.findUnique.mockResolvedValue({
+        id: 1,
+        wilayaCode: 7,
+        latitude: 34.85,
+        longitude: 5.72,
+        isActive: true,
+        wilaya: { code: 7, isActive: true },
+      });
+      prisma.service.findMany.mockResolvedValue([{ id: 'srv-1' }]);
+      prisma.user.create.mockResolvedValue({
+        id: 'pro-user-2',
+        fullName: 'Karim',
+        email: null,
+        emailVerifiedAt: null,
+        phoneNumber: '+213661234567',
+        role: UserRole.PRO,
+        languagePref: 'fr',
+        avatarUrl: null,
+      });
+      prisma.proProfile.create.mockResolvedValue({
+        id: 'pro-profile-2',
+        businessName: 'Clim Express',
+        kycStatus: 'UNSUBMITTED',
+        walletBalanceCredits: 100,
+      });
+
+      const res = await service.registerPro({
+        fullName: 'Karim',
+        phoneNumber: '0661234567',
+        password: 'Password123!',
+        businessName: 'Clim Express',
+        wilayaCode: 7,
+        communeId: 1,
+        serviceSlugs: ['reparation-climatiseur'],
+      });
+
+      expect(res.verificationEmailSent).toBe(false);
+      expect(res.user.emailVerified).toBe(false);
+      expect(res.user.emailVerifiedAt).toBeNull();
+      expect(otpService.issueVerificationCode).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('login hygiene & response shape', () => {
+    it('should trim email identifier and return avatarUrl, emailVerified, emailVerifiedAt', async () => {
+      const passwordHash = await bcrypt.hash('Secret123!', 10);
+      const verifiedAt = new Date('2026-01-15T10:00:00.000Z');
+      prisma.user.findFirst.mockResolvedValue({
+        id: 'user-login-1',
+        fullName: 'Login User',
+        email: 'login@example.com',
+        emailVerifiedAt: verifiedAt,
+        phoneNumber: '+213661112233',
+        role: UserRole.CUSTOMER,
+        languagePref: 'ar',
+        avatarUrl: 'https://example.com/avatar.png',
+        isActive: true,
+        passwordHash,
+        proProfile: null,
+      });
+
+      const res = await service.login({
+        identifier: '   Login@Example.COM   ',
+        password: 'Secret123!',
+      });
+
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { OR: [{ email: 'login@example.com' }] },
+        include: { proProfile: true },
+      });
+      expect(res.user.avatarUrl).toBe('https://example.com/avatar.png');
+      expect(res.user.emailVerified).toBe(true);
+      expect(res.user.emailVerifiedAt).toEqual(verifiedAt);
+    });
+  });
+
+  describe('verifyEmail & resendVerification', () => {
+    it('should verify email atomically when authenticated with valid OTP', async () => {
+      const verifiedNow = new Date();
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u-1',
+        fullName: 'Test',
+        email: 'test@example.com',
+        emailVerifiedAt: null,
+        phoneNumber: null,
+        role: UserRole.CUSTOMER,
+        languagePref: 'fr',
+        avatarUrl: null,
+        isActive: true,
+        proProfile: null,
+      });
+      prisma.user.update.mockResolvedValue({
+        id: 'u-1',
+        fullName: 'Test',
+        email: 'test@example.com',
+        emailVerifiedAt: verifiedNow,
+        phoneNumber: null,
+        role: UserRole.CUSTOMER,
+        languagePref: 'fr',
+        avatarUrl: null,
+        proProfile: null,
+      });
+
+      const res = await service.verifyEmail({ code: '123456' }, { id: 'u-1' });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(otpService.consumeVerificationCode).toHaveBeenCalledWith(
+        'u-1',
+        'test@example.com',
+        VerificationPurpose.EMAIL_VERIFICATION,
+        '123456',
+        prisma,
+      );
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'u-1' },
+        data: { emailVerifiedAt: expect.any(Date) },
+        include: { proProfile: true },
+      });
+      expect(res.success).toBe(true);
+      expect(res.alreadyVerified).toBe(false);
+      expect(res.user?.emailVerified).toBe(true);
+      expect(res.user?.emailVerifiedAt).toEqual(verifiedNow);
+    });
+
+    it('should return idempotent success when already verified (authenticated & unauthenticated)', async () => {
+      const verifiedAt = new Date('2026-01-10T12:00:00.000Z');
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u-1',
+        fullName: 'Verified User',
+        email: 'verified@example.com',
+        emailVerifiedAt: verifiedAt,
+        phoneNumber: '+213661000111',
+        role: UserRole.CUSTOMER,
+        languagePref: 'fr',
+        avatarUrl: null,
+        isActive: true,
+        proProfile: null,
+      });
+
+      const authRes = await service.verifyEmail({ code: '123456' }, { id: 'u-1' });
+      expect(authRes.success).toBe(true);
+      expect(authRes.alreadyVerified).toBe(true);
+      expect((authRes as any).user.emailVerified).toBe(true);
+      expect((authRes as any).user.emailVerifiedAt).toEqual(verifiedAt);
+      expect(otpService.consumeVerificationCode).not.toHaveBeenCalled();
+
+      const anonRes = await service.verifyEmail({
+        email: 'verified@example.com',
+        code: '123456',
+      });
+      expect(anonRes.success).toBe(true);
+      expect(anonRes.alreadyVerified).toBe(true);
+      expect((anonRes as any).user).toBeUndefined();
+    });
+
+    it('should throw 400 with remainingAttempts on invalid OTP and 429 when locked', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u-1',
+        email: 'test@example.com',
+        emailVerifiedAt: null,
+        isActive: true,
+      });
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'INVALID_CODE',
+        remainingAttempts: 3,
+      });
+
+      try {
+        await service.verifyEmail({ code: '000000' }, { id: 'u-1' });
+        fail('Expected BadRequestException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({ code: 'OTP_INVALID', remainingAttempts: 3 }),
+        );
+      }
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'MAX_ATTEMPTS',
+        remainingAttempts: 0,
+      });
+
+      try {
+        await service.verifyEmail({ code: '000000' }, { id: 'u-1' });
+        fail('Expected HttpException 429');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(HttpException);
+        expect(err.getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({ code: 'OTP_LOCKED', remainingAttempts: 0 }),
+        );
+      }
+    });
+
+    it('should throw 400 on expired or already-consumed OTP', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u-1',
+        email: 'test@example.com',
+        emailVerifiedAt: null,
+        isActive: true,
+      });
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'EXPIRED',
+      });
+      await expect(service.verifyEmail({ code: '123456' }, { id: 'u-1' })).rejects.toThrow(
+        BadRequestException,
+      );
+
+      otpService.consumeVerificationCode.mockResolvedValueOnce({
+        consumed: false,
+        reason: 'ALREADY_CONSUMED',
+      });
+      await expect(service.verifyEmail({ code: '123456' }, { id: 'u-1' })).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('should return 429 with retryAfterSeconds on authenticated resend cooldown', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u-1',
+        email: 'test@example.com',
+        emailVerifiedAt: null,
+        languagePref: 'ar',
+        isActive: true,
+      });
+      otpService.issueVerificationCode.mockResolvedValueOnce({
+        issued: false,
+        reason: 'COOLDOWN',
+        retryAfterSeconds: 42,
+      });
+
+      try {
+        await service.resendVerification({}, { id: 'u-1' });
+        fail('Expected HttpException 429');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(HttpException);
+        expect(err.getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({ code: 'COOLDOWN', retryAfterSeconds: 42 }),
+        );
+      }
+    });
+
+    it('should return generic 200 on unauthenticated resend when email is missing, verified, or on cooldown', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      const notFoundRes = await service.resendVerification({ email: 'nobody@example.com' });
+      expect(notFoundRes.success).toBe(true);
+      expect(otpService.issueVerificationCode).not.toHaveBeenCalled();
+
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'u-1',
+        email: 'test@example.com',
+        emailVerifiedAt: null,
+        languagePref: 'fr',
+        isActive: true,
+      });
+      otpService.issueVerificationCode.mockResolvedValueOnce({
+        issued: false,
+        reason: 'COOLDOWN',
+        retryAfterSeconds: 50,
+      });
+      const cooldownRes = await service.resendVerification({ email: 'test@example.com' });
+      expect(cooldownRes.success).toBe(true);
+      expect(cooldownRes.message).toBe(notFoundRes.message);
+      expect(notificationsService.sendVerificationOtpEmail).not.toHaveBeenCalled();
+    });
+
+    it('should never return plaintext OTP code or hash from resendVerification', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u-1',
+        email: 'test@example.com',
+        emailVerifiedAt: null,
+        languagePref: 'en',
+        isActive: true,
+      });
+
+      const res = await service.resendVerification({}, { id: 'u-1' });
+      expect(res.success).toBe(true);
+      expect(res.verificationEmailSent).toBe(true);
+      expect(JSON.stringify(res)).not.toContain('123456');
+      expect((res as any).code).toBeUndefined();
+      expect((res as any).codeHash).toBeUndefined();
+    });
+  });
+
+  describe('JwtStrategy validate (GET /auth/me shape)', () => {
+    it('should include emailVerified and emailVerifiedAt on validated user', async () => {
+      const strategy = new JwtStrategy(prisma);
+      const verifiedAt = new Date('2026-02-01T08:30:00.000Z');
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'u-me-1',
+        fullName: 'Me User',
+        email: 'me@example.com',
+        emailVerifiedAt: verifiedAt,
+        phoneNumber: '+213661998877',
+        role: UserRole.CUSTOMER,
+        languagePref: 'fr',
+        avatarUrl: null,
+        isActive: true,
+        passwordHash: null,
+        proProfile: null,
+      });
+
+      const validated = await strategy.validate({
+        sub: 'u-me-1',
+        email: 'me@example.com',
+        role: UserRole.CUSTOMER,
+      });
+
+      expect(validated.emailVerified).toBe(true);
+      expect(validated.emailVerifiedAt).toEqual(verifiedAt);
+      expect((validated as any).passwordHash).toBeUndefined();
     });
   });
 });

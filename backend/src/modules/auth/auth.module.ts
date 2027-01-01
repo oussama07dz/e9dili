@@ -4,6 +4,7 @@ import { PassportModule } from '@nestjs/passport';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
+import { OtpService } from './otp.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { getJwtSecret } from '../../common/utils/env.util';
 
@@ -19,7 +20,7 @@ import { getJwtSecret } from '../../common/utils/env.util';
     NotificationsModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
-  exports: [AuthService, JwtModule, PassportModule],
+  providers: [AuthService, OtpService, JwtStrategy],
+  exports: [AuthService, OtpService, JwtModule, PassportModule],
 })
 export class AuthModule {}
